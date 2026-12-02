@@ -17,7 +17,7 @@ use gpui_kit::{
 use instance::storage::InstanceHandle;
 use launcher_bridge::{
     AccountView, BackendFetchState, BackendSender, BackendStatus, InstanceLiveStatus,
-    InstanceOrigin, InstanceView, MessageToBackend, NotificationLevel,
+    InstanceOrigin, InstanceView, MessageToBackend, NotificationLevel, SOCIETY_PROFILE_LABEL,
 };
 use launcher_i18n as t;
 
@@ -189,30 +189,17 @@ impl InstancesPage {
         show_header: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
-        let import = |cx: &mut Context<Self>| {
+        let society_installed = instances.iter().any(|instance| {
+            instance.display_name.as_ref() == SOCIETY_PROFILE_LABEL
+                || instance.dir_name.starts_with("society-sunlit-valley-4-2-2")
+        });
+        let install = || {
             let sender = self.data.backend_sender.clone();
-            Button::new("import-mine-kiwi")
+            Button::new("install-mine-kiwi")
                 .small()
-                .outline()
-                .icon(IconName::FolderOpen)
-                .label("Импорт Society 4.2.2")
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    let selection = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-                        files: false,
-                        directories: true,
-                        multiple: false,
-                        prompt: None,
-                    });
-                    let sender = sender.clone();
-                    cx.spawn(async move |_, _| {
-                        if let Ok(Ok(Some(paths))) = selection.await
-                            && let Some(path) = paths.into_iter().next()
-                        {
-                            sender.send(MessageToBackend::ImportMineKiwi(path));
-                        }
-                    })
-                    .detach();
-                }))
+                .primary()
+                .label("Установить Society 4.2.2")
+                .on_click(move |_, _, _| sender.send(MessageToBackend::InstallMineKiwi))
         };
         let add = |cx: &mut Context<Self>| {
             Button::new("add-local-instance")
@@ -235,7 +222,7 @@ impl InstancesPage {
                     .child(instances.len().to_string()),
             )
             .child(div().flex_1())
-            .child(import(cx))
+            .when(!society_installed, |header| header.child(install()))
             .child(add(cx));
         let body = if instances.is_empty() {
             empty_block(t::instances::local_empty_hint().to_string(), cx)
@@ -252,7 +239,7 @@ impl InstancesPage {
                         h_flex()
                             .justify_end()
                             .gap_2()
-                            .child(import(cx))
+                            .when(!society_installed, |header| header.child(install()))
                             .child(add(cx)),
                     )
                 }

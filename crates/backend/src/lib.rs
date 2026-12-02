@@ -750,10 +750,18 @@ impl BackendState {
         minecraft_version: String,
         loader: launcher_bridge::LocalLoader,
         loader_version: Option<String>,
-        mine_kiwi_source: Option<PathBuf>,
+        install_mine_kiwi: bool,
         tx: FrontendSender,
         internal: mpsc::UnboundedSender<BackendEvent>,
     ) {
+        if install_mine_kiwi
+            && self
+                .creating_local_params
+                .values()
+                .any(|params| params.install_mine_kiwi)
+        {
+            return;
+        }
         let dir_name = match local::validate_create_local(
             &display_name,
             loader,
@@ -774,7 +782,7 @@ impl BackendState {
         let handle = InstanceHandle::local_new();
         self.install_errors.remove(&handle);
         self.launch_after_install
-            .insert(handle.clone(), mine_kiwi_source.is_none());
+            .insert(handle.clone(), !install_mine_kiwi);
         self.creating_local
             .insert(handle.clone(), Arc::from(dir_name.clone()));
         self.creating_local_params.insert(
@@ -784,7 +792,7 @@ impl BackendState {
                 minecraft_version: minecraft_version.clone(),
                 loader,
                 loader_version: loader_version.clone(),
-                mine_kiwi_source: mine_kiwi_source.clone(),
+                install_mine_kiwi,
             },
         );
 
@@ -795,7 +803,7 @@ impl BackendState {
             minecraft_version,
             loader,
             loader_version,
-            mine_kiwi_source,
+            install_mine_kiwi,
             launcher_dir: self.launcher_dir.clone(),
             client: self.client.clone(),
             frontend: tx.clone(),
@@ -1061,7 +1069,7 @@ impl BackendState {
 
         self.install_errors.remove(&handle);
         self.launch_after_install
-            .insert(handle.clone(), params.mine_kiwi_source.is_none());
+            .insert(handle.clone(), !params.install_mine_kiwi);
         self.creating_local
             .insert(handle.clone(), Arc::from(params.dir_name.clone()));
 
@@ -1072,7 +1080,7 @@ impl BackendState {
             minecraft_version: params.minecraft_version,
             loader: params.loader,
             loader_version: params.loader_version,
-            mine_kiwi_source: params.mine_kiwi_source,
+            install_mine_kiwi: params.install_mine_kiwi,
             launcher_dir: self.launcher_dir.clone(),
             client: self.client.clone(),
             frontend: tx.clone(),
@@ -2560,19 +2568,19 @@ pub async fn run(
                             minecraft_version,
                             loader,
                             loader_version,
-                            None,
+                            false,
                             frontend.clone(),
                             internal_sender.clone(),
                         );
                         state.emit_snapshot(&frontend);
                     }
-                    MessageToBackend::ImportMineKiwi(path) => {
+                    MessageToBackend::InstallMineKiwi => {
                         state.start_create_local(
-                            "Society: Sunlit Valley 4.2.2".into(),
+                            launcher_bridge::SOCIETY_PROFILE_LABEL.into(),
                             "1.20.1".into(),
                             launcher_bridge::LocalLoader::Forge,
                             Some("47.4.0".into()),
-                            Some(path),
+                            true,
                             frontend.clone(),
                             internal_sender.clone(),
                         );

@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
 use instance::storage::InstanceHandle;
 pub use instance::storage::JvmGcOpts;
@@ -9,6 +9,8 @@ use launcher_auth::{
     storage::AccountKey,
 };
 use url::Url;
+
+pub const SOCIETY_PROFILE_LABEL: &str = "Society: Sunlit Valley 4.2.2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateStatusView {
@@ -90,7 +92,7 @@ pub enum MessageToBackend {
         loader: LocalLoader,
         loader_version: Option<String>,
     },
-    ImportMineKiwi(PathBuf),
+    InstallMineKiwi,
     FetchLocalCreateVersions,
     FetchLoaderVersions {
         minecraft_version: String,
