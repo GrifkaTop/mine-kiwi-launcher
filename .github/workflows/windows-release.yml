@@ -1,0 +1,57 @@
+name: Build Mine Kiwi Launcher for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Windows launcher
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          VERSION: ${{ github.ref_name }}
+        run: |
+          cargo build --locked --release --bin launcher
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item target/release/launcher.exe dist/Mine-Kiwi-Launcher.exe
+          Copy-Item LICENSE dist/LICENSE.txt
+          (Get-FileHash dist/Mine-Kiwi-Launcher.exe -Algorithm SHA256).Hash.ToLowerInvariant() + '  Mine-Kiwi-Launcher.exe' | Set-Content dist/Mine-Kiwi-Launcher.sha256
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mine-kiwi-windows-x64
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mine-kiwi-windows-x64
+          path: dist
+      - name: Publish the Windows download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" dist/* --title "Mine Kiwi Launcher $RELEASE_TAG" --generate-notes --verify-tag
