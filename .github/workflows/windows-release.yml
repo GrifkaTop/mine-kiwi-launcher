@@ -28,6 +28,8 @@ jobs:
         run: |
           cargo build --locked --release --bin launcher
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --release -p launcher-backend local::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Path dist | Out-Null
           Copy-Item target/release/launcher.exe dist/Mine-Kiwi-Launcher.exe
           Copy-Item LICENSE dist/LICENSE.txt

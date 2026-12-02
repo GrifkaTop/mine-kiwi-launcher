@@ -1,9 +1,12 @@
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use instance::storage::InstanceHandle;
 pub use instance::storage::JvmGcOpts;
 use launcher_auth::{
-    AccountData, flow::AuthMessage, providers::AuthProviderConfig, storage::AccountKey,
+    AccountData,
+    flow::AuthMessage,
+    providers::{AuthProviderConfig, ElyByCredentials},
+    storage::AccountKey,
 };
 use url::Url;
 
@@ -38,6 +41,7 @@ pub enum MessageToBackend {
     AddBackendUrl(Url),
     RemoveBackendUrl(Url),
     StartAddAccount(AuthProviderConfig),
+    StartElyByLogin(ElyByCredentials),
     SubmitOfflineNickname(String),
     RemoveAccount(AccountKey),
     SetInstanceSelectedAccount {
@@ -86,6 +90,7 @@ pub enum MessageToBackend {
         loader: LocalLoader,
         loader_version: Option<String>,
     },
+    ImportMineKiwi(PathBuf),
     FetchLocalCreateVersions,
     FetchLoaderVersions {
         minecraft_version: String,

@@ -14,12 +14,13 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
-use crate::UserInfo;
 use crate::flow::{AuthMessage, AuthMessageProvider, AuthResultData, AuthState};
+use crate::{AccountData, UserInfo};
 
 use super::base::{AuthProvider, AuthProviderError};
 
 const ELY_BY_BASE: &str = "https://ely.by/";
+const ELY_BY_GAME_AUTH: &str = "https://authserver.ely.by/auth";
 
 #[derive(thiserror::Error, Debug)]
 pub enum ExchangeCodeError {
@@ -65,6 +66,8 @@ pub enum ElyByAuthError {
     ExchangeCode(#[from] ExchangeCodeError),
     #[error("network request failed while fetching Ely.by profile: {0}")]
     Reqwest(#[from] reqwest::Error),
+    #[error("{0}")]
+    GameLogin(&'static str),
 }
 
 impl ElyByAuthError {
@@ -92,6 +95,34 @@ pub struct ElyByAuthProvider {
     pub client_secret: String,
     #[serde(default = "elyby_default_launcher_name")]
     pub launcher_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    game_profile: Option<UserInfo>,
+}
+
+#[derive(Clone)]
+pub struct ElyByCredentials {
+    pub username: String,
+    pub password: String,
+    pub code: String,
+}
+
+impl std::fmt::Debug for ElyByCredentials {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ElyByCredentials(<redacted>)")
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GameLoginResponse {
+    access_token: String,
+    selected_profile: GameProfile,
+}
+
+#[derive(Deserialize)]
+struct GameProfile {
+    id: uuid::Uuid,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -149,7 +180,60 @@ impl ElyByAuthProvider {
             client_id,
             client_secret,
             launcher_name,
+            game_profile: None,
         }
+    }
+
+    pub async fn login_with_credentials(
+        client: &Client,
+        credentials: ElyByCredentials,
+    ) -> Result<(Self, AccountData), ElyByAuthError> {
+        let password = if credentials.code.is_empty() {
+            credentials.password
+        } else {
+            format!("{}:{}", credentials.password, credentials.code)
+        };
+        let response = client
+            .post(format!("{ELY_BY_GAME_AUTH}/authenticate"))
+            .json(&serde_json::json!({
+                "username": credentials.username,
+                "password": password,
+                "clientToken": uuid::Uuid::new_v4().simple().to_string(),
+            }))
+            .send()
+            .await?;
+        if response.status().as_u16() == 401 {
+            let error: serde_json::Value = response.json().await?;
+            let message = if error
+                .get("errorMessage")
+                .and_then(serde_json::Value::as_str)
+                == Some("Account protected with two factor auth.")
+            {
+                "В этом аккаунте включена двухфакторная защита. Введите одноразовый код."
+            } else {
+                "Ely.by отклонил логин, пароль или код. Проверьте данные и повторите вход."
+            };
+            return Err(ElyByAuthError::GameLogin(message));
+        }
+        let session: GameLoginResponse = response.error_for_status()?.json().await?;
+        let user_info = UserInfo {
+            uuid: session.selected_profile.id,
+            username: session.selected_profile.name,
+        };
+        let provider = Self {
+            client_id: String::new(),
+            client_secret: String::new(),
+            launcher_name: "Mine Kiwi Launcher".into(),
+            game_profile: Some(user_info.clone()),
+        };
+        Ok((
+            provider,
+            AccountData {
+                access_token: session.access_token,
+                refresh_token: None,
+                user_info,
+            },
+        ))
     }
 
     async fn print_auth_url(
@@ -228,6 +312,12 @@ impl AuthProvider for ElyByAuthProvider {
         client: &Client,
         message_provider: Arc<dyn AuthMessageProvider + Send + Sync>,
     ) -> Result<AuthState, AuthProviderError> {
+        if self.game_profile.is_some() {
+            return Err(ElyByAuthError::GameLogin(
+                "Сессия Ely.by истекла. Войдите ещё раз через раздел «Аккаунты».",
+            )
+            .into());
+        }
         let addr = SocketAddr::from(([127, 0, 0, 1], 0));
         let listener = TcpListener::bind(addr)
             .await
@@ -300,6 +390,16 @@ impl AuthProvider for ElyByAuthProvider {
         client: &Client,
         token: &str,
     ) -> Result<AuthState, AuthProviderError> {
+        if let Some(profile) = &self.game_profile {
+            client
+                .post(format!("{ELY_BY_GAME_AUTH}/validate"))
+                .json(&serde_json::json!({"accessToken": token}))
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .map_err(ElyByAuthError::Reqwest)?;
+            return Ok(AuthState::Success(profile.clone()));
+        }
         let resp: UserInfo = client
             .get("https://account.ely.by/api/account/v1/info")
             .header("Authorization", format!("Bearer {token}"))

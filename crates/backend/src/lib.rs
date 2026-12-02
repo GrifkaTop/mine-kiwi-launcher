@@ -33,7 +33,7 @@ use instance::{
 use launcher_auth::{
     AccountData,
     flow::{AuthMessage, AuthMessageProvider, perform_auth},
-    providers::AuthProviderConfig,
+    providers::{AuthProviderConfig, ElyByAuthProvider, ElyByCredentials},
     storage::{AccountKey, AuthStorage},
 };
 use launcher_bridge::{
@@ -743,12 +743,14 @@ impl BackendState {
         self.emit_snapshot(tx);
     }
 
+    #[expect(clippy::too_many_arguments)]
     fn start_create_local(
         &mut self,
         display_name: String,
         minecraft_version: String,
         loader: launcher_bridge::LocalLoader,
         loader_version: Option<String>,
+        mine_kiwi_source: Option<PathBuf>,
         tx: FrontendSender,
         internal: mpsc::UnboundedSender<BackendEvent>,
     ) {
@@ -771,7 +773,8 @@ impl BackendState {
 
         let handle = InstanceHandle::local_new();
         self.install_errors.remove(&handle);
-        self.launch_after_install.insert(handle.clone(), true);
+        self.launch_after_install
+            .insert(handle.clone(), mine_kiwi_source.is_none());
         self.creating_local
             .insert(handle.clone(), Arc::from(dir_name.clone()));
         self.creating_local_params.insert(
@@ -781,6 +784,7 @@ impl BackendState {
                 minecraft_version: minecraft_version.clone(),
                 loader,
                 loader_version: loader_version.clone(),
+                mine_kiwi_source: mine_kiwi_source.clone(),
             },
         );
 
@@ -791,6 +795,7 @@ impl BackendState {
             minecraft_version,
             loader,
             loader_version,
+            mine_kiwi_source,
             launcher_dir: self.launcher_dir.clone(),
             client: self.client.clone(),
             frontend: tx.clone(),
@@ -1055,7 +1060,8 @@ impl BackendState {
         };
 
         self.install_errors.remove(&handle);
-        self.launch_after_install.insert(handle.clone(), true);
+        self.launch_after_install
+            .insert(handle.clone(), params.mine_kiwi_source.is_none());
         self.creating_local
             .insert(handle.clone(), Arc::from(params.dir_name.clone()));
 
@@ -1066,6 +1072,7 @@ impl BackendState {
             minecraft_version: params.minecraft_version,
             loader: params.loader,
             loader_version: params.loader_version,
+            mine_kiwi_source: params.mine_kiwi_source,
             launcher_dir: self.launcher_dir.clone(),
             client: self.client.clone(),
             frontend: tx.clone(),
@@ -1208,6 +1215,37 @@ impl BackendState {
             let _ = internal.send(event);
         });
         self.add_account_task = Some(task);
+    }
+
+    fn start_elyby_login(
+        &mut self,
+        credentials: ElyByCredentials,
+        tx: &FrontendSender,
+        internal: mpsc::UnboundedSender<BackendEvent>,
+    ) {
+        if self.add_account_task.is_some() {
+            tx.send(MessageToFrontend::Notification {
+                level: NotificationLevel::Info,
+                message: Arc::from("Вход в аккаунт уже выполняется."),
+            });
+            return;
+        }
+        let client = self.client.clone();
+        let cancel = CancellationToken::new();
+        self.add_account_cancel = Some(cancel.clone());
+        self.add_account_task = Some(tokio::spawn(async move {
+            let event = tokio::select! {
+                result = ElyByAuthProvider::login_with_credentials(&client, credentials) => {
+                    BackendEvent::AddAccountFinished {
+                        result: result
+                            .map(|(provider, account)| (AuthProviderConfig::ElyBy(provider), account))
+                            .map_err(|error| Arc::from(error.to_string())),
+                    }
+                }
+                () = cancel.cancelled() => BackendEvent::AddAccountCancelled,
+            };
+            let _ = internal.send(event);
+        }));
     }
 
     fn cancel_auth(&mut self, tx: &FrontendSender) {
@@ -2437,6 +2475,9 @@ pub async fn run(
                     MessageToBackend::StartAddAccount(provider) => {
                         state.start_add_account(provider, frontend.clone(), internal_sender.clone());
                     }
+                    MessageToBackend::StartElyByLogin(credentials) => {
+                        state.start_elyby_login(credentials, &frontend, internal_sender.clone());
+                    }
                     MessageToBackend::CancelAuth => {
                         state.cancel_auth(&frontend);
                     }
@@ -2519,6 +2560,19 @@ pub async fn run(
                             minecraft_version,
                             loader,
                             loader_version,
+                            None,
+                            frontend.clone(),
+                            internal_sender.clone(),
+                        );
+                        state.emit_snapshot(&frontend);
+                    }
+                    MessageToBackend::ImportMineKiwi(path) => {
+                        state.start_create_local(
+                            "Society: Sunlit Valley 4.2.2".into(),
+                            "1.20.1".into(),
+                            launcher_bridge::LocalLoader::Forge,
+                            Some("47.4.0".into()),
+                            Some(path),
                             frontend.clone(),
                             internal_sender.clone(),
                         );

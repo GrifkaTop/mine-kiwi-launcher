@@ -3,7 +3,7 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     h_flex,
-    input::Input,
+    input::{Input, InputState},
     scroll::ScrollableElement,
     switch::Switch,
     v_flex,
@@ -12,7 +12,7 @@ use gpui_kit::{
     App, Context, Focusable as _, IntoElement, SharedString, Window, div, prelude::*, px,
 };
 use launcher_auth::providers::{
-    AuthProviderConfig, ElyByAuthProvider, MicrosoftAuthProvider, TGAuthProvider,
+    AuthProviderConfig, ElyByAuthProvider, ElyByCredentials, MicrosoftAuthProvider, TGAuthProvider,
 };
 use launcher_bridge::{
     BackendFetchState, LauncherSettingsView, MessageToBackend, NotificationLevel,
@@ -330,6 +330,19 @@ impl InstancesPage {
                             .child(setting_row(t::providers::offline(), None, offline, cx))
                             .child(row_divider(cx))
                             .child(setting_row(
+                                t::providers::elyby(),
+                                None,
+                                Button::new("sign-in-elyby")
+                                    .small()
+                                    .outline()
+                                    .label("Войти через Ely.by")
+                                    .on_click(cx.listener(|page, _, window, cx| {
+                                        page.open_elyby_login(window, cx);
+                                    })),
+                                cx,
+                            ))
+                            .child(row_divider(cx))
+                            .child(setting_row(
                                 t::accounts::advanced_section(),
                                 Some(t::accounts::advanced_desc().into()),
                                 advanced,
@@ -338,6 +351,56 @@ impl InstancesPage {
                     ),
                 ),
         )
+    }
+
+    fn open_elyby_login(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let username = cx.new(|cx| InputState::new(window, cx).placeholder("Почта или ник Ely.by"));
+        let password = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Пароль")
+                .masked(true)
+        });
+        let code = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Код 2FA, если включён")
+                .masked(true)
+        });
+        let sender = self.data.backend_sender.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let username = username.clone();
+            let password = password.clone();
+            let code = code.clone();
+            let sender = sender.clone();
+            dialog.w(px(420.0)).title("Вход через Ely.by").child(
+                v_flex()
+                    .gap_3()
+                    .child(Input::new(&username).small())
+                    .child(Input::new(&password).small())
+                    .child(Input::new(&code).small())
+                    .child(
+                        Button::new("submit-elyby-login")
+                            .small()
+                            .outline()
+                            .label("Войти")
+                            .on_click(move |_, window, cx| {
+                                let credentials = ElyByCredentials {
+                                    username: username.read(cx).value().trim().to_string(),
+                                    password: password.read(cx).value().to_string(),
+                                    code: code.read(cx).value().trim().to_string(),
+                                };
+                                if credentials.username.is_empty()
+                                    || credentials.password.is_empty()
+                                {
+                                    return;
+                                }
+                                password.update(cx, |input, cx| input.set_value("", window, cx));
+                                code.update(cx, |input, cx| input.set_value("", window, cx));
+                                sender.send(MessageToBackend::StartElyByLogin(credentials));
+                                window.close_dialog(cx);
+                            }),
+                    ),
+            )
+        });
     }
 
     fn open_advanced_accounts(&self, window: &mut Window, cx: &mut App) {

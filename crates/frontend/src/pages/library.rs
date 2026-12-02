@@ -189,6 +189,31 @@ impl InstancesPage {
         show_header: bool,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
+        let import = |cx: &mut Context<Self>| {
+            let sender = self.data.backend_sender.clone();
+            Button::new("import-mine-kiwi")
+                .small()
+                .outline()
+                .icon(IconName::FolderOpen)
+                .label("Импорт Society 4.2.2")
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let selection = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+                        files: false,
+                        directories: true,
+                        multiple: false,
+                        prompt: None,
+                    });
+                    let sender = sender.clone();
+                    cx.spawn(async move |_, _| {
+                        if let Ok(Ok(Some(paths))) = selection.await
+                            && let Some(path) = paths.into_iter().next()
+                        {
+                            sender.send(MessageToBackend::ImportMineKiwi(path));
+                        }
+                    })
+                    .detach();
+                }))
+        };
         let add = |cx: &mut Context<Self>| {
             Button::new("add-local-instance")
                 .small()
@@ -210,6 +235,7 @@ impl InstancesPage {
                     .child(instances.len().to_string()),
             )
             .child(div().flex_1())
+            .child(import(cx))
             .child(add(cx));
         let body = if instances.is_empty() {
             empty_block(t::instances::local_empty_hint().to_string(), cx)
@@ -222,7 +248,13 @@ impl InstancesPage {
                 if show_header {
                     this.child(header)
                 } else {
-                    this.child(h_flex().justify_end().child(add(cx)))
+                    this.child(
+                        h_flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(import(cx))
+                            .child(add(cx)),
+                    )
                 }
             })
             .child(body)
