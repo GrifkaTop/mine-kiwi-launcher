@@ -1,9 +1,10 @@
 use gpui_kit::component::{ActiveTheme, StyledExt, button::Button, v_flex};
-use gpui_kit::{Context, IntoElement, ParentElement, Styled, div, prelude::*, px};
+use gpui_kit::{Context, IntoElement, ParentElement, Styled, div, prelude::*};
 use launcher_bridge::NotificationLevel;
 use launcher_i18n as t;
 
 use crate::entity::notification::{NotificationEntries, NotificationEntry};
+use crate::ui::ui_len;
 
 pub fn notification_layer(
     notifications: gpui_kit::Entity<NotificationEntries>,
@@ -14,7 +15,7 @@ pub fn notification_layer(
         .absolute()
         .top_4()
         .right_4()
-        .w(px(360.0))
+        .w(ui_len(360.0))
         .gap_2()
         .children(
             entries

@@ -1,3 +1,4 @@
+use crate::ui::ui_len;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable, StyledExt as _,
@@ -8,9 +9,7 @@ use gpui_kit::component::{
     tab::{Tab, TabBar},
     v_flex,
 };
-use gpui_kit::{
-    App, ClipboardItem, Context, IntoElement, SharedString, Window, div, prelude::*, px,
-};
+use gpui_kit::{App, ClipboardItem, Context, IntoElement, SharedString, Window, div, prelude::*};
 use instance::java::{ZGC_MIN_JVM_VERSION, get_default_gc};
 use launcher_auth::providers::{AuthProviderConfig, OfflineAuthProvider};
 use launcher_bridge::{
@@ -118,7 +117,7 @@ impl InstancesPage {
                                         cx,
                                     )),
                             )
-                            .child(div().w(px(180.0)).child(primary_action(
+                            .child(div().w(ui_len(180.0)).child(primary_action(
                                 &instance,
                                 &accounts,
                                 self.data.backend_sender.clone(),
@@ -154,7 +153,7 @@ impl InstancesPage {
                     .child(
                         v_flex()
                             .w_full()
-                            .max_w(px(CONTENT_MAX_WIDTH))
+                            .max_w(ui_len(CONTENT_MAX_WIDTH))
                             .px_8()
                             .py_6()
                             .gap_6()
@@ -712,7 +711,7 @@ fn account_rows(
                 .py_2p5()
                 .gap_3()
                 .items_center()
-                .child(super::common::avatar(&account.data.user_info.username).small())
+                .child(super::common::avatar(&account.data.user_info.username))
                 .child(
                     v_flex()
                         .flex_1()

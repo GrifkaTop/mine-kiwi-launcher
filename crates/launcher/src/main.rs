@@ -30,6 +30,7 @@ fn main() -> anyhow::Result<()> {
         launcher_bridge::channel();
 
     let backend_dir = launcher_dir.clone();
+    let window_state_path = profile_dir.join("window.json");
     runtime.spawn(async move {
         if let Err(err) = launcher_backend::run(
             backend_dir,
@@ -44,7 +45,12 @@ fn main() -> anyhow::Result<()> {
         }
     });
 
-    launcher_frontend::start(launcher_dir, backend_sender, frontend_receiver)
+    launcher_frontend::start(
+        launcher_dir,
+        window_state_path,
+        backend_sender,
+        frontend_receiver,
+    )
 }
 
 fn profile_dir() -> PathBuf {

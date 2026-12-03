@@ -1983,6 +1983,8 @@ pub mod providers {
 pub mod settings {
     pub fn get(key: &str) -> Option<&'static str> {
         match key {
+            "auto_update_launcher" => Some(auto_update_launcher()),
+            "auto_update_launcher_description" => Some(auto_update_launcher_description()),
             "delete_all_data" => Some(delete_all_data()),
             "delete_all_data_desc" => Some(delete_all_data_desc()),
             "delete_all_data_title" => Some(delete_all_data_title()),
@@ -1994,9 +1996,24 @@ pub mod settings {
             "language_english" => Some(language_english()),
             "language_russian" => Some(language_russian()),
             "language_title" => Some(language_title()),
+            "launcher_updates" => Some(launcher_updates()),
             "shortcuts" => Some(shortcuts()),
             "storage" => Some(storage()),
             _ => None,
+        }
+    }
+    pub fn auto_update_launcher() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Автообновление лаунчера",
+            _ => "Automatic launcher updates",
+        }
+    }
+    pub fn auto_update_launcher_description() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => {
+                "Устанавливать новые версии при запуске. Если галочка снята, лаунчер предложит обновиться."
+            }
+            _ => "Install new versions at launch. When unchecked, the launcher asks first.",
         }
     }
     pub fn delete_all_data() -> &'static str {
@@ -2069,6 +2086,12 @@ pub mod settings {
             _ => "Language",
         }
     }
+    pub fn launcher_updates() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Обновления",
+            _ => "Updates",
+        }
+    }
     pub fn shortcuts() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Сочетания клавиш",
@@ -2091,10 +2114,19 @@ pub mod update {
             "downloading" => Some(downloading()),
             "error_offline" => Some(error_offline()),
             "error_read_only" => Some(error_read_only()),
+            "install_later" => Some(install_later()),
+            "install_now" => Some(install_now()),
+            "offer_description" => Some(offer_description()),
             "proceed_to_launcher" => Some(proceed_to_launcher()),
             "replacing" => Some(replacing()),
             "up_to_date" => Some(up_to_date()),
             _ => None,
+        }
+    }
+    pub fn available(version: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Доступна версия лаунчера {version}"),
+            _ => format!("Launcher {version} is available"),
         }
     }
     pub fn available_flatpak() -> &'static str {
@@ -2137,6 +2169,24 @@ pub mod update {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Невозможно обновить: файловая система только для чтения.",
             _ => "Cannot update: the launcher is on a read-only filesystem.",
+        }
+    }
+    pub fn install_later() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Позже",
+            _ => "Later",
+        }
+    }
+    pub fn install_now() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Обновить",
+            _ => "Update now",
+        }
+    }
+    pub fn offer_description() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Лаунчер скачает новую версию и перезапустится.",
+            _ => "The launcher will download the release and restart.",
         }
     }
     pub fn proceed_to_launcher() -> &'static str {

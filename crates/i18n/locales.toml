@@ -894,6 +894,22 @@ ru = "Продолжите авторизацию в браузере: ${url: St
 en = "Checking for updates..."
 ru = "Проверка обновлений..."
 
+[update.available]
+en = "Launcher ${version: String} is available"
+ru = "Доступна версия лаунчера ${version: String}"
+
+[update.offer_description]
+en = "The launcher will download the release and restart."
+ru = "Лаунчер скачает новую версию и перезапустится."
+
+[update.install_now]
+en = "Update now"
+ru = "Обновить"
+
+[update.install_later]
+en = "Later"
+ru = "Позже"
+
 [update.downloading]
 en = "Downloading update..."
 ru = "Загрузка обновления..."
@@ -1075,6 +1091,18 @@ ru = "Играть: ${name: String}"
 [settings.general]
 en = "General"
 ru = "Общие"
+
+[settings.launcher_updates]
+en = "Updates"
+ru = "Обновления"
+
+[settings.auto_update_launcher]
+en = "Automatic launcher updates"
+ru = "Автообновление лаунчера"
+
+[settings.auto_update_launcher_description]
+en = "Install new versions at launch. When unchecked, the launcher asks first."
+ru = "Устанавливать новые версии при запуске. Если галочка снята, лаунчер предложит обновиться."
 
 [settings.storage]
 en = "Storage"

@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, process::Command};
 
-use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
+use crate::ui::ui_len;
+use gpui_kit::component::{ActiveTheme, Sizable as _, h_flex, v_flex};
 use gpui_kit::{App, Hsla, IntoElement, ParentElement, Styled, div, prelude::*};
 use launcher_auth::providers::AuthProviderConfig;
 use launcher_bridge::{
@@ -344,11 +345,14 @@ pub fn backend_display_name(url: &Url, include_path: bool) -> String {
 
 pub fn avatar(name: &str) -> gpui_kit::component::avatar::Avatar {
     let trimmed = name.trim_matches(|c: char| !c.is_alphanumeric());
-    gpui_kit::component::avatar::Avatar::new().name(if trimmed.is_empty() {
-        name.to_string()
-    } else {
-        trimmed.to_string()
-    })
+    gpui_kit::component::avatar::Avatar::new()
+        .name(if trimmed.is_empty() {
+            name.to_string()
+        } else {
+            trimmed.to_string()
+        })
+        .small()
+        .size(ui_len(24.0))
 }
 
 /// A one-of-many choice; the selected option stands out as a raised pill.

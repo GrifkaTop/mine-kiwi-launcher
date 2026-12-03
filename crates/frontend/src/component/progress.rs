@@ -1,5 +1,6 @@
+use crate::ui::ui_len;
 use gpui_kit::component::{ActiveTheme, Sizable as _, h_flex, spinner::Spinner, v_flex};
-use gpui_kit::{App, IntoElement, Role, div, prelude::*, px, relative};
+use gpui_kit::{App, IntoElement, Role, div, prelude::*, relative};
 use launcher_bridge::{InstanceTaskView, ProgressUnit};
 
 pub fn format_progress(current: u64, total: u64, unit: ProgressUnit) -> String {
@@ -61,13 +62,18 @@ fn task_row(task: &InstanceTaskView, cx: &App) -> impl IntoElement {
             ),
     )
     .child(
-        div().h(px(3.0)).w_full().rounded_full().bg(color).child(
-            div()
-                .h_full()
-                .w(relative(task_fraction(task)))
-                .rounded_full()
-                .bg(cx.theme().primary),
-        ),
+        div()
+            .h(ui_len(3.0))
+            .w_full()
+            .rounded_full()
+            .bg(color)
+            .child(
+                div()
+                    .h_full()
+                    .w(relative(task_fraction(task)))
+                    .rounded_full()
+                    .bg(cx.theme().primary),
+            ),
     )
 }
 

@@ -66,6 +66,8 @@ pub struct Settings {
     #[serde(default)]
     pub hide_usernames_in_cards: bool,
     #[serde(default)]
+    pub auto_update_launcher: bool,
+    #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
     pub kiwi_runtime: InstanceUserSettings,
@@ -79,6 +81,7 @@ impl Settings {
             backend_urls: default_instance_manifest_urls(),
             hide_window_after_launch: false,
             hide_usernames_in_cards: false,
+            auto_update_launcher: false,
             language: None,
             kiwi_runtime: InstanceUserSettings::default(),
             elyby_client_id: None,
@@ -592,6 +595,7 @@ impl BackendState {
         LauncherSettingsView {
             hide_window_after_launch: self.settings.hide_window_after_launch,
             hide_usernames_in_cards: self.settings.hide_usernames_in_cards,
+            auto_update_launcher: self.settings.auto_update_launcher,
             language: self.settings.resolved_language_code().to_string(),
             kiwi_runtime: self.settings.kiwi_runtime.clone(),
             elyby_client_id: self.settings.elyby_client_id.clone(),
@@ -1663,6 +1667,7 @@ impl BackendState {
     async fn set_launcher_settings(&mut self, settings: LauncherSettingsView, tx: &FrontendSender) {
         self.settings.hide_window_after_launch = settings.hide_window_after_launch;
         self.settings.hide_usernames_in_cards = settings.hide_usernames_in_cards;
+        self.settings.auto_update_launcher = settings.auto_update_launcher;
         self.settings.kiwi_runtime = settings.kiwi_runtime;
         self.settings.elyby_client_id = settings.elyby_client_id;
         self.settings.language =
@@ -2447,18 +2452,34 @@ pub async fn run(
             Some(detect_system_language_code()),
             None,
         ));
-        update::start(reqwest::Client::new(), frontend.clone());
+        let mut pending_update = update::start(reqwest::Client::new(), frontend.clone(), false);
         frontend.send(MessageToFrontend::Notification {
             level: NotificationLevel::Error,
             message: Arc::from(launcher_i18n::notifications::data_from_newer_launcher()),
         });
-        while receiver.recv().await.is_some() {}
+        while let Some(message) = receiver.recv().await {
+            if matches!(message, MessageToBackend::Quit) {
+                break;
+            }
+            update::handle_decision(&message, &mut pending_update, &frontend);
+        }
         return Ok(());
     }
     let mut state = BackendState::load(launcher_dir, profile_dir).await?;
     let (internal_sender, mut internal_receiver) = mpsc::unbounded_channel();
 
-    update::start(state.client.clone(), frontend.clone());
+    let mut pending_update = if install_on_open {
+        frontend.send(MessageToFrontend::UpdateStatus(
+            launcher_bridge::UpdateStatusView::NotApplicable,
+        ));
+        None
+    } else {
+        update::start(
+            state.client.clone(),
+            frontend.clone(),
+            state.settings.auto_update_launcher,
+        )
+    };
 
     state.emit_snapshot(&frontend);
     for (level, message) in state.startup_notices.drain(..) {
@@ -2685,10 +2706,8 @@ pub async fn run(
                     MessageToBackend::DeleteAllLauncherData => {
                         state.delete_all_launcher_data(&frontend).await;
                     }
-                    MessageToBackend::ProceedAfterUpdateFailure => {
-                        frontend.send(MessageToFrontend::UpdateStatus(
-                            launcher_bridge::UpdateStatusView::NotApplicable,
-                        ));
+                    MessageToBackend::ProceedAfterUpdateFailure | MessageToBackend::InstallLauncherUpdate => {
+                        update::handle_decision(&message, &mut pending_update, &frontend);
                     }
                     MessageToBackend::Quit => break,
                 }

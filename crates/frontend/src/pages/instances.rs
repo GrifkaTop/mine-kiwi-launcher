@@ -37,6 +37,7 @@ use crate::entity::{
     local_create::{LoaderVersionsUpdatedEvent, LocalCreateVersionsUpdatedEvent},
     settings::LauncherSettingsUpdatedEvent,
 };
+use crate::ui::{dialog_width, ui_len};
 use crate::{GoBack, OpenPalette, OpenSettings, RefreshAll};
 
 #[derive(Clone, PartialEq)]
@@ -468,8 +469,8 @@ impl InstancesPage {
                 .on_close(move |_, _, cx| {
                     let _ = close_page.update(cx, |page, _| page.palette_open = false);
                 })
-                .w(gpui_kit::px(520.0))
-                .margin_top(gpui_kit::px(96.0))
+                .w(dialog_width(window, 520.0))
+                .margin_top(ui_len(50.0).to_pixels(window.rem_size()))
                 .close_button(false)
                 .p_0()
                 .child(
@@ -479,7 +480,7 @@ impl InstancesPage {
                             Command::new(&state)
                                 .items(items.iter().cloned())
                                 .placeholder(t::palette::placeholder())
-                                .max_h(gpui_kit::px(360.0))
+                                .max_h(ui_len(275.0))
                                 .on_cancel(|window, cx| window.close_dialog(cx))
                                 .on_confirm(move |index, window, cx| {
                                     let Some(target) = targets.get(index.row).cloned() else {
@@ -672,7 +673,7 @@ impl InstancesPage {
 
         Sidebar::new("launcher-sidebar")
             .collapsed(collapsed)
-            .w(gpui_kit::px(232.0))
+            .w(ui_len(232.0))
             .header(
                 div().w_full().child(
                     h_flex()
@@ -740,7 +741,7 @@ impl InstancesPage {
                             .gap_2()
                             .items_center()
                             .when(collapsed, |this| this.justify_center())
-                            .child(super::common::avatar(&account_name).small())
+                            .child(super::common::avatar(&account_name))
                             .when(!collapsed, |this| {
                                 this.child(
                                     v_flex()
@@ -813,7 +814,9 @@ impl Render for InstancesPage {
         }
 
         let content = match self.route.clone() {
-            Route::Home => self.render_kiwi_home(&instances, cx).into_any_element(),
+            Route::Home => self
+                .render_kiwi_home(&instances, window, cx)
+                .into_any_element(),
             Route::Library => self
                 .render_library(&instances, window, cx)
                 .into_any_element(),
@@ -868,7 +871,7 @@ impl Render for InstancesPage {
             .on_action(cx.listener(|page, _: &RefreshAll, _, _| page.refresh()))
             .size_full()
             .bg(cx.theme().background)
-            .child(window_bar(back))
+            .child(window_bar(back, window))
             .child(
                 h_flex()
                     .relative()

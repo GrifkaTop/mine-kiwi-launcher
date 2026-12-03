@@ -1,16 +1,16 @@
+use crate::ui::{dialog_width, ui_len};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
+    checkbox::Checkbox,
     h_flex,
     input::{Input, InputState},
     scroll::ScrollableElement,
     switch::Switch,
     v_flex,
 };
-use gpui_kit::{
-    App, Context, Focusable as _, IntoElement, SharedString, Window, div, prelude::*, px,
-};
+use gpui_kit::{App, Context, Focusable as _, IntoElement, SharedString, Window, div, prelude::*};
 use launcher_auth::providers::{
     AuthProviderConfig, ELYBY_REGISTRATION_REDIRECT, ElyByAuthProvider, TGAuthProvider,
 };
@@ -32,7 +32,7 @@ const CONTENT_MAX_WIDTH: f32 = 720.0;
 fn page(title: &'static str, cx: &App) -> gpui_kit::Div {
     v_flex()
         .w_full()
-        .max_w(px(CONTENT_MAX_WIDTH))
+        .max_w(ui_len(CONTENT_MAX_WIDTH))
         .px_8()
         .pt_6()
         .pb_8()
@@ -137,6 +137,18 @@ impl InstancesPage {
         let launcher_dir = self.data.launcher_dir.clone();
         let notifications = self.data.notifications.clone();
 
+        let auto_update = {
+            let settings_entity = self.data.settings.clone();
+            let save = save.clone();
+            Checkbox::new("auto-update-launcher")
+                .accessibility_label(t::settings::auto_update_launcher())
+                .checked(settings.auto_update_launcher)
+                .on_click(move |checked, _, cx| {
+                    let mut settings = settings_entity.read(cx).settings.clone();
+                    settings.auto_update_launcher = *checked;
+                    save(settings);
+                })
+        };
         let hide_after_launch = {
             let save = save.clone();
             let settings = settings.clone();
@@ -233,6 +245,16 @@ impl InstancesPage {
         };
         scroll(
             page(t::common::settings(), cx)
+                .child(
+                    group(t::settings::launcher_updates(), cx).child(group_box(cx).child(
+                        setting_row(
+                            t::settings::auto_update_launcher(),
+                            Some(t::settings::auto_update_launcher_description().into()),
+                            auto_update,
+                            cx,
+                        ),
+                    )),
+                )
                 .child(runtime)
                 .child(
                     group(t::settings::general(), cx).child(
@@ -313,7 +335,7 @@ impl InstancesPage {
         let authorize = Button::new("sign-in-elyby")
             .accessibility_label("Авторизоваться на Ely.by")
             .w_full()
-            .h(px(32.0))
+            .h(ui_len(32.0))
             .ghost()
             .child(
                 h_flex()
@@ -321,7 +343,7 @@ impl InstancesPage {
                     .items_center()
                     .child(
                         div()
-                            .size(px(23.0))
+                            .size(ui_len(23.0))
                             .rounded_sm()
                             .bg(gpui_kit::rgb(0x00875c))
                             .text_color(gpui_kit::white())
@@ -351,7 +373,7 @@ impl InstancesPage {
                             h_flex()
                                 .gap_2()
                                 .items_center()
-                                .child(super::common::avatar(&name).small())
+                                .child(super::common::avatar(&name))
                                 .child(
                                     v_flex()
                                         .flex_1()
@@ -448,12 +470,12 @@ impl InstancesPage {
 
         let client_id =
             cx.new(|cx| InputState::new(window, cx).placeholder("Client ID приложения Ely.by"));
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, _| {
             let client_id = client_id.clone();
             let settings = settings.clone();
             let sender = sender.clone();
             let start = start.clone();
-            dialog.w(px(370.0)).title("Настройка Ely.by").child(
+            dialog.w(dialog_width(window, 370.0)).title("Настройка Ely.by").child(
                 v_flex()
                     .gap_3()
                     .child(div().text_sm().child("Укажи идентификатор настольного приложения. При регистрации укажи этот адрес возврата."))
@@ -488,11 +510,11 @@ impl InstancesPage {
     fn open_advanced_accounts(&self, window: &mut Window, cx: &mut App) {
         let sender = self.data.backend_sender.clone();
         let telegram = self.telegram_base_url_input.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, _| {
             let telegram_sender = sender.clone();
             let telegram = telegram.clone();
             dialog
-                .w(px(370.0))
+                .w(dialog_width(window, 370.0))
                 .title(t::accounts::advanced_section())
                 .child(
                     v_flex().gap_4().child(

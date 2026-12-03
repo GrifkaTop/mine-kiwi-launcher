@@ -7,6 +7,7 @@ pub mod pages;
 pub mod processor;
 pub mod root;
 pub mod ui;
+mod window_state;
 
 use std::path::PathBuf;
 
@@ -15,14 +16,12 @@ use entity::{
     instance::InstanceEntries, java_resolve::JavaResolveCache, local_create::LocalCreateEntries,
     notification::NotificationEntries, settings::LauncherSettingsEntries, update::UpdateEntries,
 };
-use gpui_kit::{
-    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions, px,
-    size,
-};
+use gpui_kit::{App, AppContext, KeyBinding, TitlebarOptions, WindowOptions, actions, px, size};
 use launcher_bridge::{BackendSender, FrontendReceiver};
 use launcher_build_config::{launcher_app_id, launcher_name};
 use processor::Processor;
 use root::LauncherRoot;
+use window_state::{MIN_HEIGHT, MIN_WIDTH, WindowSize};
 
 actions!(
     launcher,
@@ -44,6 +43,7 @@ pub fn game_dir(launcher_dir: &std::path::Path, dir_name: &str) -> PathBuf {
 
 pub fn start(
     launcher_dir: PathBuf,
+    window_state_path: PathBuf,
     backend_sender: BackendSender,
     mut receiver: FrontendReceiver,
 ) -> anyhow::Result<()> {
@@ -108,6 +108,7 @@ pub fn start(
             };
 
             let window_data = data.clone();
+            let window_bounds = WindowSize::load(&window_state_path).initial_bounds(cx);
             gpui_kit::open_window(
                 WindowOptions {
                     app_id: Some(launcher_app_id().into()),
@@ -116,13 +117,14 @@ pub fn start(
                         appears_transparent: cfg!(target_os = "windows"),
                         ..Default::default()
                     }),
-                    window_bounds: Some(initial_window_bounds(cx)),
-                    window_min_size: Some(size(px(380.0), px(410.0))),
-                    is_resizable: !cfg!(target_os = "windows"),
+                    window_bounds: Some(window_bounds),
+                    window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
                     ..Default::default()
                 },
                 cx,
-                move |window, cx| cx.new(|cx| LauncherRoot::new(&window_data, window, cx)),
+                move |window, cx| {
+                    cx.new(|cx| LauncherRoot::new(&window_data, window_state_path, window, cx))
+                },
             )
             .expect("failed to open main window");
             cx.activate(true);
@@ -141,19 +143,4 @@ pub fn start(
         });
 
     Ok(())
-}
-
-fn initial_window_bounds(cx: &App) -> WindowBounds {
-    let size = cx
-        .primary_display()
-        .map(|display| {
-            let display_size = display.bounds().size;
-            size(
-                px((display_size.width.as_f32() - 32.0).clamp(380.0, 402.0)),
-                px((display_size.height.as_f32() - 32.0).clamp(410.0, 434.0)),
-            )
-        })
-        .unwrap_or_else(|| size(px(402.0), px(434.0)));
-
-    WindowBounds::Windowed(Bounds::centered(None, size, cx))
 }

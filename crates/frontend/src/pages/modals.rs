@@ -13,7 +13,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, Context, ImageSource, IntoElement, MouseButton, ObjectFit, SharedString, Window, div, img,
-    prelude::*, px, rems,
+    prelude::*, rems,
 };
 use instance::storage::allocate_local_dir_name;
 use launcher_auth::flow::AuthMessage;
@@ -21,11 +21,12 @@ use launcher_bridge::{AuthPromptContext, LocalLoader, MessageToBackend};
 use launcher_i18n as t;
 
 use super::instances::InstancesPage;
+use crate::ui::ui_len;
 
 fn modal_shell(title: &'static str, cx: &App) -> gpui_kit::Div {
     v_flex()
         .w_full()
-        .max_w(px(440.0))
+        .max_w(ui_len(440.0))
         .gap_4()
         .p_6()
         .rounded(cx.theme().radius_lg)
@@ -474,12 +475,12 @@ impl InstancesPage {
             })
             .when_some(auth_session.qr_image.clone(), |this, qr_image| {
                 let qr_size = qr_image.size(0);
-                let w = px(u32::from(qr_size.width) as f32);
-                let h = px(u32::from(qr_size.height) as f32);
+                let w = ui_len(u32::from(qr_size.width) as f32);
+                let h = ui_len(u32::from(qr_size.height) as f32);
                 this.child(
                     div().flex().justify_center().child(
                         div()
-                            .p(px(4.0))
+                            .p_1()
                             .bg(gpui_kit::white())
                             .rounded(cx.theme().radius)
                             .child(

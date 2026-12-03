@@ -1,13 +1,17 @@
-use std::{env, fs, path::Path, process::Command, sync::Arc};
+use std::{env, fs, path::Path, process::Command, sync::Arc, time::Duration};
 
 use futures::StreamExt as _;
-use launcher_bridge::{FrontendSender, MessageToFrontend, NotificationLevel, UpdateStatusView};
+use launcher_bridge::{
+    FrontendSender, MessageToBackend, MessageToFrontend, NotificationLevel, UpdateStatusView,
+};
 use launcher_build_config::UpdateSource;
 use reqwest::{
     Client,
     header::{ACCEPT, USER_AGENT},
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use tokio::sync::oneshot;
 
 /// A package manager owns the installed binary, so the launcher must not
 /// replace it and can only tell the user that an update is available.
@@ -65,6 +69,7 @@ fn site_file(package: Option<PackagedInstall>) -> &'static str {
 struct Release {
     version: String,
     download_url: Option<String>,
+    digest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -77,6 +82,7 @@ struct GitHubRelease {
 struct GitHubAsset {
     name: String,
     browser_download_url: String,
+    digest: Option<String>,
 }
 
 /// GitHub renames uploaded files, e.g. `Potato Launcher.exe` -> `Potato.Launcher.exe
@@ -95,6 +101,7 @@ async fn fetch_release(
             let dir = format!("{base}/{}", os_dir());
             let version = client
                 .get(format!("{dir}/version.txt"))
+                .timeout(Duration::from_secs(8))
                 .send()
                 .await?
                 .error_for_status()?
@@ -103,6 +110,7 @@ async fn fetch_release(
             Ok(Release {
                 version: version.trim().to_string(),
                 download_url: Some(format!("{dir}/{}", site_file(package))),
+                digest: None,
             })
         }
         Some(UpdateSource::GitHub(repo)) => {
@@ -113,19 +121,23 @@ async fn fetch_release(
                 ))
                 .header(USER_AGENT, "potato-launcher")
                 .header(ACCEPT, "application/vnd.github+json")
+                .timeout(Duration::from_secs(8))
                 .send()
                 .await?
                 .error_for_status()?
                 .json()
                 .await?;
-            let download_url = release
+            let asset = release
                 .assets
                 .into_iter()
-                .find(|asset| same_asset_name(&asset.name, &file))
-                .map(|asset| asset.browser_download_url);
+                .find(|asset| same_asset_name(&asset.name, &file));
+            let (download_url, digest) = asset.map_or((None, None), |asset| {
+                (Some(asset.browser_download_url), asset.digest)
+            });
             Ok(Release {
                 version: release.tag_name,
                 download_url,
+                digest,
             })
         }
     }
@@ -203,7 +215,19 @@ async fn download(
             },
         ));
     }
+    if let Some(expected) = &release.digest {
+        verify_digest(&bytes, expected)?;
+    }
     Ok(bytes)
+}
+
+fn verify_digest(bytes: &[u8], expected: &str) -> anyhow::Result<()> {
+    let actual = format!("sha256:{}", hex::encode(Sha256::digest(bytes)));
+    anyhow::ensure!(
+        actual.eq_ignore_ascii_case(expected),
+        "Launcher update checksum mismatch"
+    );
+    Ok(())
 }
 
 /// Starts a fresh launcher process with the same arguments and exits this one.
@@ -215,10 +239,14 @@ pub fn restart_launcher() -> anyhow::Result<()> {
 
 #[cfg(not(target_os = "macos"))]
 fn replace_and_restart(new_binary: &[u8]) -> anyhow::Result<()> {
-    let temp_exe = env::temp_dir().join("new_launcher_update");
+    let temp_exe = tempfile::Builder::new()
+        .prefix("mine-kiwi-update-")
+        .suffix(".exe")
+        .tempfile()?
+        .into_temp_path();
     fs::write(&temp_exe, new_binary)?;
     self_replace::self_replace(&temp_exe)?;
-    fs::remove_file(&temp_exe).ok();
+    drop(temp_exe);
     restart_launcher()
 }
 
@@ -272,12 +300,16 @@ fn replace_and_restart(new_archive: &[u8]) -> anyhow::Result<()> {
 
 /// Starts the update check. Self-updating installs block on the update screen
 /// until it finishes; package-managed installs only get a notification.
-pub fn start(client: Client, frontend: FrontendSender) {
+pub fn start(
+    client: Client,
+    frontend: FrontendSender,
+    automatic: bool,
+) -> Option<oneshot::Sender<bool>> {
     if !should_check_updates() {
         frontend.send(MessageToFrontend::UpdateStatus(
             UpdateStatusView::NotApplicable,
         ));
-        return;
+        return None;
     }
     if let Some(package) = packaged_install() {
         log::info!("Installed via {package:?}, only checking for update notifications");
@@ -285,9 +317,36 @@ pub fn start(client: Client, frontend: FrontendSender) {
             UpdateStatusView::NotApplicable,
         ));
         tokio::spawn(notify_if_outdated(client, frontend, package));
+        None
     } else {
         frontend.send(MessageToFrontend::UpdateStatus(UpdateStatusView::Checking));
-        tokio::spawn(run(client, frontend));
+        let (decision, wait_for_decision) = oneshot::channel();
+        tokio::spawn(run(
+            client,
+            frontend,
+            (!automatic).then_some(wait_for_decision),
+        ));
+        Some(decision)
+    }
+}
+
+pub fn handle_decision(
+    message: &MessageToBackend,
+    pending: &mut Option<oneshot::Sender<bool>>,
+    frontend: &FrontendSender,
+) {
+    let accept = match message {
+        MessageToBackend::InstallLauncherUpdate => true,
+        MessageToBackend::ProceedAfterUpdateFailure => false,
+        _ => return,
+    };
+    if let Some(decision) = pending.take() {
+        let _ = decision.send(accept);
+    }
+    if !accept {
+        frontend.send(MessageToFrontend::UpdateStatus(
+            UpdateStatusView::NotApplicable,
+        ));
     }
 }
 
@@ -308,41 +367,64 @@ async fn notify_if_outdated(client: Client, frontend: FrontendSender, package: P
     }
 }
 
-async fn run(client: Client, frontend: FrontendSender) {
+async fn run(client: Client, frontend: FrontendSender, decision: Option<oneshot::Receiver<bool>>) {
     match newer_release(&client, None).await {
         Ok(None) => {
             frontend.send(MessageToFrontend::UpdateStatus(UpdateStatusView::UpToDate));
         }
-        Ok(Some(release)) => match download(&client, &frontend, &release).await {
-            Ok(bytes) => {
-                frontend.send(MessageToFrontend::UpdateStatus(UpdateStatusView::Replacing));
-                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-                if let Err(e) = replace_and_restart(&bytes) {
-                    log::error!("Failed to apply update: {e:#}");
+        Ok(Some(release)) if release.download_url.is_none() => {
+            frontend.send(MessageToFrontend::UpdateStatus(
+                UpdateStatusView::NotApplicable,
+            ));
+        }
+        Ok(Some(release)) => {
+            if let Some(decision) = decision {
+                frontend.send(MessageToFrontend::UpdateStatus(
+                    UpdateStatusView::Available {
+                        version: release.version.clone(),
+                    },
+                ));
+                if !matches!(decision.await, Ok(true)) {
+                    return;
+                }
+            }
+            frontend.send(MessageToFrontend::UpdateStatus(
+                UpdateStatusView::Downloading {
+                    current: 0,
+                    total: 0,
+                },
+            ));
+            match download(&client, &frontend, &release).await {
+                Ok(bytes) => {
+                    frontend.send(MessageToFrontend::UpdateStatus(UpdateStatusView::Replacing));
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    if let Err(e) = replace_and_restart(&bytes) {
+                        log::error!("Failed to apply update: {e:#}");
+                        let status = if is_read_only_error(&e) {
+                            UpdateStatusView::ReadOnly
+                        } else {
+                            UpdateStatusView::Error {
+                                message: Arc::from(e.to_string()),
+                                offline: false,
+                            }
+                        };
+                        frontend.send(MessageToFrontend::UpdateStatus(status));
+                    }
+                }
+                Err(e) => {
+                    log::error!("Failed to download update: {e:#}");
                     let status = if is_read_only_error(&e) {
                         UpdateStatusView::ReadOnly
                     } else {
                         UpdateStatusView::Error {
                             message: Arc::from(e.to_string()),
-                            offline: false,
+                            offline: is_connect_error(&e),
                         }
                     };
                     frontend.send(MessageToFrontend::UpdateStatus(status));
                 }
             }
-            Err(e) => {
-                log::error!("Failed to download update: {e:#}");
-                let status = if is_read_only_error(&e) {
-                    UpdateStatusView::ReadOnly
-                } else {
-                    UpdateStatusView::Error {
-                        message: Arc::from(e.to_string()),
-                        offline: is_connect_error(&e),
-                    }
-                };
-                frontend.send(MessageToFrontend::UpdateStatus(status));
-            }
-        },
+        }
         Err(e) => {
             log::error!("Failed to check for updates: {e:#}");
             frontend.send(MessageToFrontend::UpdateStatus(UpdateStatusView::Error {
@@ -355,7 +437,7 @@ async fn run(client: Client, frontend: FrontendSender) {
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer;
+    use super::{is_newer, verify_digest};
 
     #[test]
     fn compares_release_tags() {
@@ -365,5 +447,12 @@ mod tests {
         assert!(is_newer("v1.2.0", "v1.2.0-rc1"));
         assert!(is_newer("v0.0.1-dev2", "v0.0.1-dev1"));
         assert!(is_newer("v1.0.0", "3f2a9c1"));
+    }
+
+    #[test]
+    fn rejects_damaged_update() {
+        let digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(verify_digest(b"abc", digest).is_ok());
+        assert!(verify_digest(b"abd", digest).is_err());
     }
 }

@@ -1,5 +1,6 @@
 use std::sync::OnceLock;
 
+use crate::ui::ui_len;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable,
     button::{Button, ButtonVariants as _},
@@ -10,7 +11,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
-    div, prelude::*, px, relative,
+    div, prelude::*, relative,
 };
 use instance::storage::InstanceHandle;
 use launcher_bridge::{BackendSender, InstanceView, MessageToBackend};
@@ -242,16 +243,16 @@ impl Render for MemoryControl {
                                             .absolute()
                                             .top_0()
                                             .left(relative(default_fraction))
-                                            .ml(px(-1.0))
-                                            .w(px(2.0))
-                                            .h(px(6.0))
+                                            .ml(ui_len(-1.0))
+                                            .w(ui_len(2.0))
+                                            .h(ui_len(6.0))
                                             .rounded_full()
                                             .bg(cx.theme().muted_foreground),
                                     ),
                             ),
                     )
                     .child(
-                        div().w(px(128.0)).flex_none().child(
+                        div().w(ui_len(128.0)).flex_none().child(
                             NumberInput::new(&self.input).small().suffix(
                                 div()
                                     .text_xs()

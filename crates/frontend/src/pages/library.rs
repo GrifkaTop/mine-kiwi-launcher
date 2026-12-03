@@ -1,3 +1,4 @@
+use crate::ui::ui_len;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Icon, Sizable, StyledExt as _, WindowExt as _,
@@ -12,7 +13,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, Context, Entity, IntoElement, MouseButton, SharedString, WeakEntity, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 use instance::storage::InstanceHandle;
 use launcher_bridge::{
@@ -275,8 +276,8 @@ impl InstancesPage {
 
         v_flex()
             .id(SharedString::from(format!("card-{handle}")))
-            .w(px(CARD_WIDTH))
-            .h(px(CARD_HEIGHT))
+            .w(ui_len(CARD_WIDTH))
+            .h(ui_len(CARD_HEIGHT))
             .p_4()
             .gap_3()
             .rounded(cx.theme().radius_lg)
@@ -467,7 +468,9 @@ fn account_line(instance: &InstanceView, cx: &App) -> gpui_kit::Div {
         .items_center()
         .text_xs()
         .map(|this| match &username {
-            Some(username) => this.child(super::common::avatar(username).xsmall()),
+            Some(username) => {
+                this.child(super::common::avatar(username).xsmall().size(ui_len(16.0)))
+            }
             None => this.child(
                 div()
                     .size_5()
@@ -577,7 +580,7 @@ fn mods_popover(
     };
     let locked = instance_busy(&instance.status);
     v_flex()
-        .w(px(260.0))
+        .w(ui_len(260.0))
         .gap_1()
         .child(
             div()

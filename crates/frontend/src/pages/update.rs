@@ -1,9 +1,14 @@
-use gpui_kit::component::{ActiveTheme, button::Button, h_flex, v_flex};
-use gpui_kit::{Context, IntoElement, Render, Window, div, prelude::*, px};
+use gpui_kit::component::{
+    ActiveTheme,
+    button::{Button, ButtonVariants as _},
+    h_flex, v_flex,
+};
+use gpui_kit::{Context, IntoElement, Render, Window, div, prelude::*};
 use launcher_bridge::{MessageToBackend, UpdateStatusView};
 use launcher_i18n as t;
 
 use crate::entity::{DataEntities, update::UpdateState};
+use crate::ui::ui_len;
 
 pub struct UpdatePage {
     data: DataEntities,
@@ -39,7 +44,6 @@ fn render_update_content(
     cx: &mut Context<UpdatePage>,
 ) -> gpui_kit::Div {
     let sender = data.backend_sender.clone();
-
     let proceed_button = Button::new("update-proceed")
         .label(t::update::proceed_to_launcher())
         .on_click(move |_, _, _| {
@@ -52,10 +56,40 @@ fn render_update_content(
             .items_center()
             .child(status_label(t::update::checking())),
 
+        UpdateStatusView::Available { version } => {
+            let accept = data.backend_sender.clone();
+            let defer = data.backend_sender.clone();
+            v_flex()
+                .w(ui_len(340.0))
+                .gap_3()
+                .child(div().text_lg().child(t::update::available(version.clone())))
+                .child(status_label(t::update::offer_description()))
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .child(
+                            Button::new("launcher-update-now")
+                                .primary()
+                                .label(t::update::install_now())
+                                .on_click(move |_, _, _| {
+                                    accept.send(MessageToBackend::InstallLauncherUpdate)
+                                }),
+                        )
+                        .child(
+                            Button::new("launcher-update-later")
+                                .outline()
+                                .label(t::update::install_later())
+                                .on_click(move |_, _, _| {
+                                    defer.send(MessageToBackend::ProceedAfterUpdateFailure)
+                                }),
+                        ),
+                )
+        }
+
         UpdateStatusView::Downloading { current, total } => v_flex()
             .gap_3()
             .items_center()
-            .w(px(340.0))
+            .w(ui_len(340.0))
             .child(status_label(t::update::downloading()))
             .child(progress_bar(*current, *total, cx)),
 
@@ -67,7 +101,7 @@ fn render_update_content(
         UpdateStatusView::Error { message, offline } => v_flex()
             .gap_4()
             .items_center()
-            .w(px(340.0))
+            .w(ui_len(340.0))
             .child(status_label(if *offline {
                 t::update::error_offline().to_string()
             } else {
@@ -78,7 +112,7 @@ fn render_update_content(
         UpdateStatusView::ReadOnly => v_flex()
             .gap_4()
             .items_center()
-            .w(px(340.0))
+            .w(ui_len(340.0))
             .child(status_label(t::update::error_read_only()))
             .child(proceed_button),
 
@@ -109,7 +143,7 @@ fn progress_bar(current: u64, total: u64, cx: &mut Context<UpdatePage>) -> gpui_
         .child(
             div()
                 .w_full()
-                .h(px(6.0))
+                .h(ui_len(6.0))
                 .rounded_full()
                 .bg(cx.theme().muted)
                 .child(

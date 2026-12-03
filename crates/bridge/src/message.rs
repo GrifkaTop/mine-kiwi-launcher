@@ -12,6 +12,7 @@ pub const SOCIETY_PROFILE_LABEL: &str = "Society: Sunlit Valley 4.2.2";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateStatusView {
     Checking,
+    Available { version: String },
     Downloading { current: u64, total: u64 },
     NotApplicable,
     UpToDate,
@@ -99,6 +100,7 @@ pub enum MessageToBackend {
         loader: LocalLoader,
     },
     ProceedAfterUpdateFailure,
+    InstallLauncherUpdate,
     CancelAuth,
     DeleteAllLauncherData,
     Quit,
@@ -286,6 +288,7 @@ pub struct AccountView {
 pub struct LauncherSettingsView {
     pub hide_window_after_launch: bool,
     pub hide_usernames_in_cards: bool,
+    pub auto_update_launcher: bool,
     pub language: String,
     pub kiwi_runtime: InstanceUserSettings,
     pub elyby_client_id: Option<String>,
@@ -296,6 +299,7 @@ impl Default for LauncherSettingsView {
         Self {
             hide_window_after_launch: false,
             hide_usernames_in_cards: false,
+            auto_update_launcher: false,
             language: "en".to_string(),
             kiwi_runtime: InstanceUserSettings::default(),
             elyby_client_id: None,
@@ -312,6 +316,7 @@ impl LauncherSettingsView {
         Self {
             hide_window_after_launch,
             hide_usernames_in_cards,
+            auto_update_launcher: false,
             language: language.into(),
             kiwi_runtime: InstanceUserSettings::default(),
             elyby_client_id: None,

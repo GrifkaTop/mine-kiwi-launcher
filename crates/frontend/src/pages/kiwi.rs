@@ -15,7 +15,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     App, Context, ImageSource, IntoElement, ObjectFit, RenderImage, Window, div, img, prelude::*,
-    px, rgb, rgba,
+    rgb, rgba,
 };
 use launcher_bridge::{InstanceLiveStatus, InstanceView, MessageToBackend, SOCIETY_PROFILE_LABEL};
 use smallvec::SmallVec;
@@ -24,7 +24,10 @@ use super::{
     common::open_path,
     instances::{InstancesPage, Route},
 };
-use crate::component::progress::task_progress_rows;
+use crate::{
+    component::progress::task_progress_rows,
+    ui::{dialog_width, ui_len},
+};
 
 fn valley_image() -> Option<Arc<RenderImage>> {
     static IMAGE: OnceLock<Option<Arc<RenderImage>>> = OnceLock::new();
@@ -60,6 +63,7 @@ impl InstancesPage {
     pub(super) fn render_kiwi_home(
         &self,
         instances: &[InstanceView],
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let instance = society(instances);
@@ -121,8 +125,14 @@ impl InstancesPage {
             .filter(|instance| matches!(instance.status, InstanceLiveStatus::Installing { .. }))
             .and_then(|instance| instance.launch_after_install)
             .zip(handle);
-        let show_progress = after_install.is_some()
-            || tasks.is_some_and(|tasks| tasks.iter().any(|task| !task.finished));
+        let progress_rows = tasks.map_or(0, |tasks| {
+            tasks.iter().filter(|task| !task.finished).count()
+        });
+        let progress_height =
+            44.0 * progress_rows as f32 + if after_install.is_some() { 30.0 } else { 0.0 };
+        let hero_height = (window.viewport_size().height
+            - ui_len(274.0 + progress_height).to_pixels(window.rem_size()))
+        .max(ui_len(106.0).to_pixels(window.rem_size()));
 
         v_flex()
             .size_full()
@@ -131,11 +141,13 @@ impl InstancesPage {
             .child(
                 v_flex()
                     .w_full()
+                    .items_center()
                     .overflow_hidden()
                     .child(
                         div()
                             .relative()
-                            .h(px(if show_progress { 106.0 } else { 160.0 }))
+                            .w_full()
+                            .h(hero_height)
                             .overflow_hidden()
                             .children(valley_image().map(|hero| {
                                 img(ImageSource::Render(hero))
@@ -156,7 +168,7 @@ impl InstancesPage {
                                     .child(div().text_xs().child("SOCIETY"))
                                     .child(
                                         div()
-                                            .text_size(px(37.0))
+                                            .text_size(ui_len(37.0))
                                             .font_family("Georgia")
                                             .child("Sunlit Valley"),
                                     ),
@@ -164,6 +176,8 @@ impl InstancesPage {
                     )
                     .child(
                         v_flex()
+                            .w_full()
+                            .max_w(ui_len(660.0))
                             .px_5()
                             .pt_3()
                             .pb_5()
@@ -179,7 +193,7 @@ impl InstancesPage {
                                     .border_1()
                                     .border_color(rgb(0x344d4d))
                                     .bg(rgb(0x182b30))
-                                    .child(super::common::avatar(&account_name).small())
+                                    .child(super::common::avatar(&account_name))
                                     .child(
                                         v_flex()
                                             .flex_1()
@@ -229,7 +243,7 @@ impl InstancesPage {
                             .child(
                                 Button::new("kiwi-primary")
                                     .w_full()
-                                    .h(px(46.0))
+                                    .h(ui_len(46.0))
                                     .primary()
                                     .icon(icon)
                                     .label(action)
@@ -362,50 +376,53 @@ impl InstancesPage {
             .map(|instance| crate::game_dir(&root, &instance.dir_name));
         let page = cx.entity().downgrade();
         let notifications = self.data.notifications.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, _| {
             let shown = game.clone().unwrap_or_else(|| root.clone());
             let open = shown.clone();
             let notifications = notifications.clone();
             let page = page.clone();
-            dialog.w(px(365.0)).title("Папка сборки").child(
-                v_flex()
-                    .gap_3()
-                    .child(div().text_sm().child(shown.display().to_string()))
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .child(
-                                Button::new("kiwi-show-folder")
-                                    .outline()
-                                    .icon(IconName::FolderOpen)
-                                    .label("Открыть")
-                                    .disabled(!shown.is_dir())
-                                    .on_click(move |_, _, cx| {
-                                        if let Err(error) = open_path(&open) {
-                                            notifications.update(cx, |entries, cx| {
-                                                entries.push(
-                                                    launcher_bridge::NotificationLevel::Error,
-                                                    error.to_string(),
-                                                    cx,
-                                                )
+            dialog
+                .w(dialog_width(window, 365.0))
+                .title("Папка сборки")
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(div().text_sm().child(shown.display().to_string()))
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    Button::new("kiwi-show-folder")
+                                        .outline()
+                                        .icon(IconName::FolderOpen)
+                                        .label("Открыть")
+                                        .disabled(!shown.is_dir())
+                                        .on_click(move |_, _, cx| {
+                                            if let Err(error) = open_path(&open) {
+                                                notifications.update(cx, |entries, cx| {
+                                                    entries.push(
+                                                        launcher_bridge::NotificationLevel::Error,
+                                                        error.to_string(),
+                                                        cx,
+                                                    )
+                                                });
+                                            }
+                                        }),
+                                )
+                                .child(
+                                    Button::new("kiwi-edit-folder")
+                                        .primary()
+                                        .label("Изменить")
+                                        .disabled(busy)
+                                        .on_click(move |_, window, cx| {
+                                            window.close_dialog(cx);
+                                            let _ = page.update(cx, |page, cx| {
+                                                page.open_kiwi_location(false, window, cx)
                                             });
-                                        }
-                                    }),
-                            )
-                            .child(
-                                Button::new("kiwi-edit-folder")
-                                    .primary()
-                                    .label("Изменить")
-                                    .disabled(busy)
-                                    .on_click(move |_, window, cx| {
-                                        window.close_dialog(cx);
-                                        let _ = page.update(cx, |page, cx| {
-                                            page.open_kiwi_location(false, window, cx)
-                                        });
-                                    }),
-                            ),
-                    ),
-            )
+                                        }),
+                                ),
+                        ),
+                )
         });
     }
 
@@ -414,13 +431,13 @@ impl InstancesPage {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(location));
         let sender = self.data.backend_sender.clone();
         let notifications = self.data.notifications.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, _| {
             let input = input.clone();
             let sender = sender.clone();
             let choose_sender = sender.clone();
             let notifications = notifications.clone();
             dialog
-                .w(px(375.0))
+                .w(dialog_width(window, 375.0))
                 .title(if install {
                     "Куда скачать сборку?"
                 } else {
@@ -508,12 +525,12 @@ impl InstancesPage {
     ) {
         let sender = self.data.backend_sender.clone();
         let reset = std::rc::Rc::new(std::cell::Cell::new(false));
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, _| {
             let sender = sender.clone();
             let handle = handle.clone();
             let reset_input = reset.clone();
             let reset_value = reset.clone();
-            dialog.w(px(375.0)).title("Синхронизация сборки").child(
+            dialog.w(dialog_width(window, 375.0)).title("Синхронизация сборки").child(
                 v_flex()
                     .gap_3()
                     .child(div().text_sm().child(
