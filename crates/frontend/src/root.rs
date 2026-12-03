@@ -2,7 +2,9 @@ use gpui_kit::component::v_flex;
 use gpui_kit::{AppContext, Context, IntoElement, ParentElement, Render, Styled, Window, div};
 
 use crate::{
-    component::notifications::notification_layer, entity::DataEntities, pages::update::UpdatePage,
+    component::{notifications::notification_layer, window_bar::window_bar},
+    entity::DataEntities,
+    pages::update::UpdatePage,
     ui::LauncherUI,
 };
 
@@ -46,7 +48,8 @@ impl Render for LauncherRoot {
         let content: gpui_kit::AnyElement = if is_updating {
             v_flex()
                 .size_full()
-                .child(self.update_page.clone())
+                .child(window_bar(None))
+                .child(div().flex_1().min_h_0().child(self.update_page.clone()))
                 .into_any_element()
         } else {
             v_flex()

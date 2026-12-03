@@ -33,7 +33,7 @@ use instance::{
 use launcher_auth::{
     AccountData,
     flow::{AuthMessage, AuthMessageProvider, perform_auth},
-    providers::{AuthProviderConfig, ElyByAuthProvider, ElyByCredentials},
+    providers::AuthProviderConfig,
     storage::{AccountKey, AuthStorage},
 };
 use launcher_bridge::{
@@ -55,6 +55,7 @@ use utils::{
 };
 
 const SETTINGS_FILE: &str = "settings.json";
+pub const CONTENT_LOCATION: &str = "mine-kiwi-folder.txt";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Settings {
@@ -66,6 +67,10 @@ pub struct Settings {
     pub hide_usernames_in_cards: bool,
     #[serde(default)]
     pub language: Option<String>,
+    #[serde(default)]
+    pub kiwi_runtime: InstanceUserSettings,
+    #[serde(default)]
+    pub elyby_client_id: Option<String>,
 }
 
 impl Settings {
@@ -75,6 +80,8 @@ impl Settings {
             hide_window_after_launch: false,
             hide_usernames_in_cards: false,
             language: None,
+            kiwi_runtime: InstanceUserSettings::default(),
+            elyby_client_id: None,
         }
     }
 
@@ -132,6 +139,7 @@ impl Settings {
 
 pub struct BackendState {
     launcher_dir: PathBuf,
+    profile_dir: PathBuf,
     settings: Settings,
     instance_storage: InstanceStorage,
     auth_storage: AuthStorage,
@@ -267,7 +275,7 @@ impl AuthMessageProvider for AuthPromptReporter {
 }
 
 impl BackendState {
-    async fn load(launcher_dir: PathBuf) -> anyhow::Result<Self> {
+    async fn load(launcher_dir: PathBuf, profile_dir: PathBuf) -> anyhow::Result<Self> {
         tokio::fs::create_dir_all(&launcher_dir).await?;
         let data_dir = DataDir::new(launcher_dir.clone());
 
@@ -282,7 +290,7 @@ impl BackendState {
             }
         });
         let mut startup_notices: Vec<(NotificationLevel, Arc<str>)> = Vec::new();
-        let (settings, settings_reset) = Settings::load(&launcher_dir).await?;
+        let (settings, settings_reset) = Settings::load(&profile_dir).await?;
         if settings_reset {
             startup_notices.push((
                 NotificationLevel::Warning,
@@ -330,7 +338,7 @@ impl BackendState {
             }
         };
 
-        let auth_path = launcher_dir.join("auth_data.json");
+        let auth_path = profile_dir.join("auth_data.json");
         let auth_storage = match AuthStorage::load(auth_path.clone()).await {
             Ok(storage) => storage,
             Err(err) => {
@@ -349,6 +357,7 @@ impl BackendState {
 
         Ok(Self {
             launcher_dir,
+            profile_dir,
             settings,
             instance_storage,
             auth_storage,
@@ -584,6 +593,8 @@ impl BackendState {
             hide_window_after_launch: self.settings.hide_window_after_launch,
             hide_usernames_in_cards: self.settings.hide_usernames_in_cards,
             language: self.settings.resolved_language_code().to_string(),
+            kiwi_runtime: self.settings.kiwi_runtime.clone(),
+            elyby_client_id: self.settings.elyby_client_id.clone(),
         }
     }
 
@@ -641,7 +652,7 @@ impl BackendState {
             self.settings.backend_urls.push(url.clone());
             self.catalogs
                 .insert(url, BackendCatalogEntry::new_not_fetched());
-            self.settings.save(&self.launcher_dir).await?;
+            self.settings.save(&self.profile_dir).await?;
         }
         self.emit_snapshot(tx);
         Ok(inserted)
@@ -662,7 +673,7 @@ impl BackendState {
                 log::warn!("Failed to delete cached manifest for {url}: {err:#}");
             }
         }
-        self.settings.save(&self.launcher_dir).await?;
+        self.settings.save(&self.profile_dir).await?;
         self.emit_snapshot(tx);
         Ok(())
     }
@@ -743,6 +754,90 @@ impl BackendState {
         self.emit_snapshot(tx);
     }
 
+    fn start_mine_kiwi_install(
+        &mut self,
+        tx: FrontendSender,
+        internal: mpsc::UnboundedSender<BackendEvent>,
+    ) {
+        let installed = self.build_instance_views().iter().any(|view| {
+            view.locally_installed
+                && view.display_name.as_ref() == launcher_bridge::SOCIETY_PROFILE_LABEL
+        });
+        if !installed {
+            self.start_create_local(
+                launcher_bridge::SOCIETY_PROFILE_LABEL.into(),
+                "1.20.1".into(),
+                launcher_bridge::LocalLoader::Forge,
+                Some("47.4.0".into()),
+                true,
+                tx,
+                internal,
+            );
+        }
+    }
+
+    async fn change_mine_kiwi_folder(
+        &self,
+        mut path: PathBuf,
+        install: bool,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.activities.is_empty() && self.add_account_task.is_none(),
+            "Дождитесь окончания установки, входа или игры."
+        );
+        anyhow::ensure!(path.is_absolute(), "Укажите полный путь к папке сборки.");
+        tokio::fs::create_dir_all(&path)
+            .await
+            .context("Не удалось открыть выбранную папку.")?;
+        if !tokio::fs::try_exists(path.join(DATA_FORMAT_FILE)).await?
+            && tokio::fs::read_dir(&path)
+                .await?
+                .next_entry()
+                .await?
+                .is_some()
+        {
+            path = path.join("Mine Kiwi");
+            tokio::fs::create_dir_all(&path).await?;
+            anyhow::ensure!(
+                tokio::fs::try_exists(path.join(DATA_FORMAT_FILE)).await?
+                    || tokio::fs::read_dir(&path)
+                        .await?
+                        .next_entry()
+                        .await?
+                        .is_none(),
+                "В подпапке Mine Kiwi уже есть другие файлы. Укажите пустую папку для установки.",
+            );
+        }
+        let path_text = path
+            .to_str()
+            .context("Путь к папке должен быть читаемым.")?;
+        anyhow::ensure!(
+            check_data_format(&path).await?,
+            "Папка создана более новой версией лаунчера."
+        );
+
+        let location_file = self.profile_dir.join(CONTENT_LOCATION);
+        let old_location = match tokio::fs::read(&location_file).await {
+            Ok(data) => Some(data),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        files::write_file_atomic(&location_file, path_text.as_bytes()).await?;
+        let mut next = std::process::Command::new(std::env::current_exe()?);
+        if install {
+            next.arg("--install-mine-kiwi");
+        }
+        if let Err(error) = next.spawn() {
+            if let Some(old_location) = old_location {
+                files::write_file_atomic(&location_file, old_location).await?;
+            } else {
+                tokio::fs::remove_file(&location_file).await?;
+            }
+            return Err(error).context("Не удалось перезапустить лаунчер.");
+        }
+        Ok(())
+    }
+
     #[expect(clippy::too_many_arguments)]
     fn start_create_local(
         &mut self,
@@ -804,10 +899,10 @@ impl BackendState {
             loader,
             loader_version,
             install_mine_kiwi,
+            runtime: install_mine_kiwi.then(|| self.settings.kiwi_runtime.clone()),
             launcher_dir: self.launcher_dir.clone(),
             client: self.client.clone(),
             frontend: tx.clone(),
-            internal: internal.clone(),
             tasks: tasks.clone(),
         };
 
@@ -1081,10 +1176,12 @@ impl BackendState {
             loader: params.loader,
             loader_version: params.loader_version,
             install_mine_kiwi: params.install_mine_kiwi,
+            runtime: params
+                .install_mine_kiwi
+                .then(|| self.settings.kiwi_runtime.clone()),
             launcher_dir: self.launcher_dir.clone(),
             client: self.client.clone(),
             frontend: tx.clone(),
-            internal: internal.clone(),
             tasks: tasks.clone(),
         };
 
@@ -1225,37 +1322,6 @@ impl BackendState {
         self.add_account_task = Some(task);
     }
 
-    fn start_elyby_login(
-        &mut self,
-        credentials: ElyByCredentials,
-        tx: &FrontendSender,
-        internal: mpsc::UnboundedSender<BackendEvent>,
-    ) {
-        if self.add_account_task.is_some() {
-            tx.send(MessageToFrontend::Notification {
-                level: NotificationLevel::Info,
-                message: Arc::from("Вход в аккаунт уже выполняется."),
-            });
-            return;
-        }
-        let client = self.client.clone();
-        let cancel = CancellationToken::new();
-        self.add_account_cancel = Some(cancel.clone());
-        self.add_account_task = Some(tokio::spawn(async move {
-            let event = tokio::select! {
-                result = ElyByAuthProvider::login_with_credentials(&client, credentials) => {
-                    BackendEvent::AddAccountFinished {
-                        result: result
-                            .map(|(provider, account)| (AuthProviderConfig::ElyBy(provider), account))
-                            .map_err(|error| Arc::from(error.to_string())),
-                    }
-                }
-                () = cancel.cancelled() => BackendEvent::AddAccountCancelled,
-            };
-            let _ = internal.send(event);
-        }));
-    }
-
     fn cancel_auth(&mut self, tx: &FrontendSender) {
         if let Some(cancel) = self.add_account_cancel.take() {
             cancel.cancel();
@@ -1308,7 +1374,7 @@ impl BackendState {
         }
 
         let (key, provider, account) = launch::offline_account(nickname);
-        match self.auth_storage.insert_account(&provider, account).await {
+        match self.auth_storage.replace_account(&provider, account).await {
             Ok(_) => {
                 log::info!("Added offline account {}", key.1);
             }
@@ -1487,7 +1553,7 @@ impl BackendState {
         tx.send(MessageToFrontend::AuthPromptCleared);
         match result {
             Ok((provider, account)) => {
-                match self.auth_storage.insert_account(&provider, account).await {
+                match self.auth_storage.replace_account(&provider, account).await {
                     Ok((_, username)) => {
                         log::info!("Added account {username}");
                     }
@@ -1597,10 +1663,12 @@ impl BackendState {
     async fn set_launcher_settings(&mut self, settings: LauncherSettingsView, tx: &FrontendSender) {
         self.settings.hide_window_after_launch = settings.hide_window_after_launch;
         self.settings.hide_usernames_in_cards = settings.hide_usernames_in_cards;
+        self.settings.kiwi_runtime = settings.kiwi_runtime;
+        self.settings.elyby_client_id = settings.elyby_client_id;
         self.settings.language =
             Some(resolve_language_code(Some(settings.language.as_str()), None).to_string());
         set_lang(self.settings.resolved_language_code());
-        if let Err(err) = self.settings.save(&self.launcher_dir).await {
+        if let Err(err) = self.settings.save(&self.profile_dir).await {
             log::error!("Failed to save launcher settings: {err:#}");
             tx.send(MessageToFrontend::Notification {
                 level: NotificationLevel::Error,
@@ -2368,6 +2436,8 @@ async fn check_data_format(launcher_dir: &Path) -> anyhow::Result<bool> {
 
 pub async fn run(
     launcher_dir: PathBuf,
+    profile_dir: PathBuf,
+    install_on_open: bool,
     mut receiver: BackendReceiver,
     frontend: FrontendSender,
 ) -> anyhow::Result<()> {
@@ -2385,7 +2455,7 @@ pub async fn run(
         while receiver.recv().await.is_some() {}
         return Ok(());
     }
-    let mut state = BackendState::load(launcher_dir).await?;
+    let mut state = BackendState::load(launcher_dir, profile_dir).await?;
     let (internal_sender, mut internal_receiver) = mpsc::unbounded_channel();
 
     update::start(state.client.clone(), frontend.clone());
@@ -2395,6 +2465,10 @@ pub async fn run(
         frontend.send(MessageToFrontend::Notification { level, message });
     }
     state.refresh_all(&internal_sender, &frontend).await;
+    if install_on_open {
+        state.start_mine_kiwi_install(frontend.clone(), internal_sender.clone());
+        state.emit_snapshot(&frontend);
+    }
     let mut catalog_refresh = tokio::time::interval_at(
         tokio::time::Instant::now() + CATALOG_REFRESH,
         CATALOG_REFRESH,
@@ -2482,9 +2556,6 @@ pub async fn run(
                     }
                     MessageToBackend::StartAddAccount(provider) => {
                         state.start_add_account(provider, frontend.clone(), internal_sender.clone());
-                    }
-                    MessageToBackend::StartElyByLogin(credentials) => {
-                        state.start_elyby_login(credentials, &frontend, internal_sender.clone());
                     }
                     MessageToBackend::CancelAuth => {
                         state.cancel_auth(&frontend);
@@ -2575,16 +2646,24 @@ pub async fn run(
                         state.emit_snapshot(&frontend);
                     }
                     MessageToBackend::InstallMineKiwi => {
-                        state.start_create_local(
-                            launcher_bridge::SOCIETY_PROFILE_LABEL.into(),
-                            "1.20.1".into(),
-                            launcher_bridge::LocalLoader::Forge,
-                            Some("47.4.0".into()),
-                            true,
-                            frontend.clone(),
-                            internal_sender.clone(),
-                        );
+                        state.start_mine_kiwi_install(frontend.clone(), internal_sender.clone());
                         state.emit_snapshot(&frontend);
+                    }
+                    MessageToBackend::SetMineKiwiFolder { path, install } => {
+                        if path == state.launcher_dir {
+                            if install {
+                                state.start_mine_kiwi_install(frontend.clone(), internal_sender.clone());
+                                state.emit_snapshot(&frontend);
+                            }
+                        } else {
+                            match state.change_mine_kiwi_folder(path, install).await {
+                                Ok(()) => break,
+                                Err(error) => frontend.send(MessageToFrontend::Notification {
+                                    level: NotificationLevel::Error,
+                                    message: Arc::from(format!("{error:#}")),
+                                }),
+                            }
+                        }
                     }
                     MessageToBackend::FetchLocalCreateVersions => {
                         versions::start_fetch_local_create_versions(

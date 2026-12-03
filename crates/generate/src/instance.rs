@@ -527,8 +527,9 @@ impl InstanceGenerator {
         instance_dir: &InstanceDirFS,
         work_dir: &Path,
         os_arch: &OsArch,
+        progress: &dyn utils::progress::ProgressTracker,
     ) -> Result<GeneratorResult, GenerateError> {
-        self.generate_with_mod_entries(instance_dir, work_dir, os_arch, None)
+        self.generate_inner(instance_dir, work_dir, os_arch, None, progress)
             .await
     }
 
@@ -539,6 +540,24 @@ impl InstanceGenerator {
         work_dir: &Path,
         os_arch: &OsArch,
         mod_entries: Option<Vec<ModEntry>>,
+    ) -> Result<GeneratorResult, GenerateError> {
+        self.generate_inner(
+            instance_dir,
+            work_dir,
+            os_arch,
+            mod_entries,
+            &utils::progress::no_progress_bar(),
+        )
+        .await
+    }
+
+    async fn generate_inner(
+        self,
+        instance_dir: &InstanceDirFS,
+        work_dir: &Path,
+        os_arch: &OsArch,
+        mod_entries: Option<Vec<ModEntry>>,
+        progress: &dyn utils::progress::ProgressTracker,
     ) -> Result<GeneratorResult, GenerateError> {
         let output_dir = instance_dir.data_dir();
         let work_data_dir = DataDir::new(work_dir.to_path_buf());
@@ -578,7 +597,7 @@ impl InstanceGenerator {
                     },
                     self.spec.loader_version.clone(),
                 )
-                .generate(&self.client, output_dir, work_dir)
+                .generate(&self.client, output_dir, work_dir, progress)
                 .await?;
                 metadata.push(result.metadata);
 

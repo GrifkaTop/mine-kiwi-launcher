@@ -1,12 +1,9 @@
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
-use instance::storage::InstanceHandle;
 pub use instance::storage::JvmGcOpts;
+use instance::storage::{InstanceHandle, InstanceUserSettings};
 use launcher_auth::{
-    AccountData,
-    flow::AuthMessage,
-    providers::{AuthProviderConfig, ElyByCredentials},
-    storage::AccountKey,
+    AccountData, flow::AuthMessage, providers::AuthProviderConfig, storage::AccountKey,
 };
 use url::Url;
 
@@ -43,7 +40,6 @@ pub enum MessageToBackend {
     AddBackendUrl(Url),
     RemoveBackendUrl(Url),
     StartAddAccount(AuthProviderConfig),
-    StartElyByLogin(ElyByCredentials),
     SubmitOfflineNickname(String),
     RemoveAccount(AccountKey),
     SetInstanceSelectedAccount {
@@ -93,6 +89,10 @@ pub enum MessageToBackend {
         loader_version: Option<String>,
     },
     InstallMineKiwi,
+    SetMineKiwiFolder {
+        path: PathBuf,
+        install: bool,
+    },
     FetchLocalCreateVersions,
     FetchLoaderVersions {
         minecraft_version: String,
@@ -287,6 +287,8 @@ pub struct LauncherSettingsView {
     pub hide_window_after_launch: bool,
     pub hide_usernames_in_cards: bool,
     pub language: String,
+    pub kiwi_runtime: InstanceUserSettings,
+    pub elyby_client_id: Option<String>,
 }
 
 impl Default for LauncherSettingsView {
@@ -295,6 +297,8 @@ impl Default for LauncherSettingsView {
             hide_window_after_launch: false,
             hide_usernames_in_cards: false,
             language: "en".to_string(),
+            kiwi_runtime: InstanceUserSettings::default(),
+            elyby_client_id: None,
         }
     }
 }
@@ -309,6 +313,8 @@ impl LauncherSettingsView {
             hide_window_after_launch,
             hide_usernames_in_cards,
             language: language.into(),
+            kiwi_runtime: InstanceUserSettings::default(),
+            elyby_client_id: None,
         }
     }
 }

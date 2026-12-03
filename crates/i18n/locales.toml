@@ -506,6 +506,38 @@ ru = "Версия загрузчика"
 en = "Generating instance metadata"
 ru = "Генерация метаданных инстанса"
 
+[progress.fetching_minecraft_version]
+en = "Reading Minecraft ${version: String} version details"
+ru = "Получаем данные Minecraft ${version: String}"
+
+[progress.checking_loader_version]
+en = "Checking the ${loader: String} version"
+ru = "Проверяем версию ${loader: String}"
+
+[progress.checking_java_for_loader]
+en = "Checking Java ${version: String} for ${loader: String}"
+ru = "Проверяем Java ${version: String} для ${loader: String}"
+
+[progress.downloading_java_for_loader]
+en = "Downloading Java ${version: String} for ${loader: String}"
+ru = "Скачиваем Java ${version: String} для ${loader: String}"
+
+[progress.downloading_loader_installer]
+en = "Downloading the ${loader: String} ${version: String} installer"
+ru = "Скачиваем установщик ${loader: String} ${version: String}"
+
+[progress.applying_loader]
+en = "${loader: String} is preparing the Minecraft files"
+ru = "${loader: String} подготавливает файлы Minecraft"
+
+[progress.reading_loader_libraries]
+en = "Preparing the ${loader: String} libraries"
+ru = "Подготавливаем библиотеки ${loader: String}"
+
+[progress.copying_game_libraries]
+en = "Copying game libraries"
+ru = "Копируем библиотеки игры"
+
 [progress.checking_files]
 en = "Checking files"
 ru = "Проверка файлов"
@@ -544,15 +576,15 @@ ru = "Синхронизация опциональных модов..."
 
 [progress.checking_install_files]
 en = "Checking install files"
-ru = "Проверка файлов установки"
+ru = "Проверяем файлы игры"
 
 [progress.collecting_install_tasks]
 en = "Preparing to install"
-ru = "Подготовка к установке"
+ru = "Составляем список файлов игры"
 
 [progress.downloading_install_files]
 en = "Downloading install files"
-ru = "Загрузка файлов установки"
+ru = "Скачиваем файлы игры"
 
 [progress.extracting_native_libraries]
 en = "Extracting native libraries"

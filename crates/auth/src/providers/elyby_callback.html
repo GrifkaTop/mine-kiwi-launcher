@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>%%TITLE%% · Mine Kiwi</title>
+  <script>history.replaceState(null, '', location.pathname);</script>
+  <style>
+    :root {
+      font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+      color: #eef4ea;
+      background: #10191a;
+      text-rendering: optimizeLegibility;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: clamp(16px, 5vw, 72px);
+      background:
+        radial-gradient(ellipse at 79% 4%, #263348 0%, transparent 58%),
+        radial-gradient(ellipse at 12% 100%, #23382b 0%, transparent 60%),
+        #10191a;
+    }
+
+    main {
+      --accent: #d3ef9a;
+      --accent-bg: #263d2c;
+      --accent-border: #42604a;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, .95fr);
+      width: min(100%, 960px);
+      min-height: 448px;
+      border: 1px solid #536459;
+      border-radius: 22px;
+      overflow: hidden;
+      background: #182622;
+      box-shadow: 0 24px 80px #080f11a0;
+    }
+
+    main.problem {
+      --accent: #ffd89d;
+      --accent-bg: #423527;
+      --accent-border: #70543a;
+    }
+
+    .content {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 48px;
+      min-width: 0;
+      padding: clamp(24px, 5vw, 54px);
+      background: linear-gradient(155deg, #1d2c27, #152320 83%);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: fit-content;
+      color: #f0f3e7;
+      font-size: 15px;
+      font-weight: 650;
+      letter-spacing: .015em;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 30px;
+      height: 30px;
+      place-items: center;
+      border-radius: 8px;
+      background: #cce68b;
+      box-shadow: inset 0 0 0 1px #e4f6b9;
+    }
+
+    .brand-mark::before {
+      content: "";
+      width: 13px;
+      height: 13px;
+      border: 2px solid #304a2c;
+      border-radius: 65% 18% 65% 22%;
+      background: linear-gradient(135deg, transparent 43%, #304a2c 46% 55%, transparent 58%);
+    }
+
+    .provider {
+      display: inline-flex;
+      width: fit-content;
+      min-height: 28px;
+      gap: 7px;
+      align-items: center;
+      padding: 3px 9px 3px 4px;
+      border: 1px solid var(--accent-border);
+      border-radius: 7px;
+      color: var(--accent);
+      background: var(--accent-bg);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .provider-icon {
+      width: 19px;
+      height: 19px;
+      display: grid;
+      place-items: center;
+      border-radius: 4px;
+      color: #f4fff9;
+      background: #007a55;
+    }
+
+    h1 {
+      margin: 16px 0 13px;
+      color: #f8f6e8;
+      font: 500 clamp(31px, 4vw, 54px)/1.07 Georgia, "Times New Roman", serif;
+      letter-spacing: -.037em;
+      text-wrap: balance;
+    }
+
+    p { margin: 0; color: #bbcbbb; font-size: 16px; max-width: 28ch; }
+    .art {
+      min-width: 0;
+      background: #223644;
+      position: relative;
+      isolation: isolate;
+    }
+
+    .art::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      box-shadow: inset 0 0 60px #10231b6b;
+      pointer-events: none;
+    }
+
+    .art img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 76% center; }
+
+    @media (max-width: 640px) {
+      main { grid-template-columns: 1fr; min-height: 0; border-radius: 16px; }
+      .content { gap: 36px; }
+      .art { min-height: clamp(132px, 38vw, 230px); }
+      .art img { object-position: 70% 54%; }
+    }
+
+    @media (forced-colors: active) {
+      .content, main { background: Canvas; }
+      h1, p, .brand, .provider { color: CanvasText; }
+      .brand-mark, .provider { border: 1px solid CanvasText; }
+    }
+  </style>
+</head>
+<body>
+  <main class="%%VARIANT%%">
+    <div class="content">
+      <header class="brand"><span class="brand-mark" aria-hidden="true"></span>Mine Kiwi Launcher</header>
+      <div>
+        <div class="provider"><span class="provider-icon" aria-hidden="true">E</span>Ely.by</div>
+        <h1>%%TITLE%%</h1>
+        <p>%%DESCRIPTION%%</p>
+      </div>
+    </div>
+    <div class="art" aria-hidden="true">
+      <img src="data:image/png;base64,%%ART%%" alt="">
+    </div>
+  </main>
+</body>
+</html>

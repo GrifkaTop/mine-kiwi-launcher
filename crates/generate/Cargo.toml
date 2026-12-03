@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 utils = { path = "../utils" }
 launcher-auth = { path = "../auth" }
+launcher-i18n = { path = "../i18n" }
 instance = { path = "../instance" }
 serde.workspace = true
 tokio.workspace = true

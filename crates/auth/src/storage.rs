@@ -144,6 +144,33 @@ impl AuthStorage {
         Ok((provider_id, username))
     }
 
+    pub async fn replace_account(
+        &mut self,
+        provider: &AuthProviderConfig,
+        data: AccountData,
+    ) -> Result<AccountKey, AuthStorageError> {
+        let provider_id = self
+            .storage
+            .providers
+            .iter()
+            .find_map(|(&id, value)| (value == provider).then_some(id))
+            .unwrap_or_else(Uuid::new_v4);
+        let key = (provider_id, data.user_info.username.clone());
+        let replacement = AuthStorageData {
+            providers: HashMap::from([(provider_id, provider.clone())]),
+            accounts: vec![StorageAccountEntry {
+                provider_id,
+                auth_data: data,
+            }],
+        };
+        let previous = std::mem::replace(&mut self.storage, replacement);
+        if let Err(error) = self.save().await {
+            self.storage = previous;
+            return Err(error);
+        }
+        Ok(key)
+    }
+
     pub async fn delete_account(
         &mut self,
         auth_provider_id: AuthProviderId,

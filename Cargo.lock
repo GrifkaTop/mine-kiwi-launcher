@@ -2093,6 +2093,7 @@ dependencies = [
  "globset",
  "instance",
  "launcher-auth",
+ "launcher-i18n",
  "lazy_static",
  "log",
  "relative-path",
@@ -4149,6 +4150,7 @@ name = "launcher-auth"
 version = "0.0.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "http-body-util",
  "hyper",
  "hyper-util",

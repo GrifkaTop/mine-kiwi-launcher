@@ -27,6 +27,7 @@ pub enum AuthState {
 pub enum AuthMessage {
     Link { url: String },
     LinkCode { url: String, code: String },
+    Browser { url: String },
 }
 
 #[derive(thiserror::Error, Debug)]

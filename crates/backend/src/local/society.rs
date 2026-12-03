@@ -75,9 +75,10 @@ fn check_list(game_dir: &Path, archive_path: &Path) -> anyhow::Result<Vec<CheckT
     Ok(tasks)
 }
 
-pub(super) async fn install(
+pub(crate) async fn install(
     instance_dir: &InstanceDirFS,
     tasks: &InstanceTaskList,
+    reset_configs: bool,
 ) -> anyhow::Result<()> {
     let game_dir = instance_dir.minecraft_dir();
     let staging = instance_dir.to_fs().join("society-download");
@@ -138,7 +139,7 @@ pub(super) async fn install(
         ProgressUnit::Items,
         "Установка настроек Society",
     );
-    install_overrides(&staging.join("overrides"), &game_dir, copy).await?;
+    install_overrides(&staging.join("overrides"), &game_dir, copy, reset_configs).await?;
     add_default_server(&game_dir).await?;
 
     if let Err(error) = tokio::fs::remove_dir_all(&staging).await {
@@ -154,19 +155,26 @@ async fn install_overrides(
     overrides: &Path,
     game_dir: &Path,
     progress: impl ProgressTracker,
+    reset_configs: bool,
 ) -> anyhow::Result<()> {
     let source_files = files::get_files_in_dir(overrides).await?;
     ensure!(
         !source_files.is_empty(),
         "В архиве Society отсутствуют настройки сборки."
     );
-    let copy = source_files
-        .into_iter()
-        .map(|source| {
-            let target = game_dir.join(source.strip_prefix(overrides)?);
-            Ok(CopyTask { source, target })
-        })
-        .collect::<Result<Vec<_>, std::path::StripPrefixError>>()?;
+    let mut copy = Vec::new();
+    for source in source_files {
+        let path = source.strip_prefix(overrides)?;
+        let target = game_dir.join(path);
+        let is_config = path.starts_with("config")
+            || path.starts_with("defaultconfigs")
+            || path.starts_with("configureddefaults")
+            || target.extension().is_some_and(|ext| ext == "txt")
+                && path.starts_with("shaderpacks");
+        if reset_configs || !is_config || !tokio::fs::try_exists(&target).await? {
+            copy.push(CopyTask { source, target });
+        }
+    }
     files::copy_files_if_different(copy, progress).await?;
     Ok(())
 }
@@ -255,7 +263,7 @@ mod tests {
             .with_data_dir(DataDir::new(root.path().to_path_buf()));
         let (events, _receiver) = tokio::sync::mpsc::unbounded_channel();
         let tasks = InstanceTaskList::new(InstanceHandle::local_new(), events);
-        install(&instance, &tasks).await.unwrap();
+        install(&instance, &tasks, false).await.unwrap();
 
         let game = instance.minecraft_dir();
         assert!(game.join("config").is_dir());

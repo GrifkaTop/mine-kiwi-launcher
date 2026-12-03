@@ -19,7 +19,7 @@ use launcher_auth::{
 };
 use launcher_bridge::{AuthPromptContext, FrontendSender, MessageToFrontend, NotificationLevel};
 use launcher_build_config::{launcher_name, use_native_glfw_default, version};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 use utils::{
     java,
@@ -231,7 +231,7 @@ pub(crate) async fn launch_instance(request: LaunchRequest) -> Result<LaunchStar
     log::debug!("Main class: {}", args.main_class);
     log::debug!("Game arguments: {:?}", args.game);
 
-    let mut command = Command::new(java.path);
+    let mut command = java::command(java.path);
     command
         .args(args.java)
         .arg(args.main_class)
@@ -239,13 +239,6 @@ pub(crate) async fn launch_instance(request: LaunchRequest) -> Result<LaunchStar
         .current_dir(&minecraft_dir_short)
         .stdout(log_file.try_clone()?)
         .stderr(log_file);
-
-    #[cfg(target_os = "windows")]
-    {
-        use winapi::um::winbase::CREATE_NO_WINDOW;
-
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
 
     Ok(LaunchStart {
         child: command.spawn()?,

@@ -12,10 +12,10 @@ use gpui_kit::{
     App, Context, Focusable as _, IntoElement, SharedString, Window, div, prelude::*, px,
 };
 use launcher_auth::providers::{
-    AuthProviderConfig, ElyByAuthProvider, ElyByCredentials, MicrosoftAuthProvider, TGAuthProvider,
+    AuthProviderConfig, ELYBY_REGISTRATION_REDIRECT, ElyByAuthProvider, TGAuthProvider,
 };
 use launcher_bridge::{
-    BackendFetchState, LauncherSettingsView, MessageToBackend, NotificationLevel,
+    BackendFetchState, JvmGcOpts, LauncherSettingsView, MessageToBackend, NotificationLevel,
 };
 use launcher_build_config::launcher_name;
 use launcher_i18n as t;
@@ -45,6 +45,86 @@ fn scroll(content: gpui_kit::Div) -> impl IntoElement {
 }
 
 impl InstancesPage {
+    fn render_kiwi_runtime_defaults(&self, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let settings = self.data.settings.clone();
+        let sender = self.data.backend_sender.clone();
+        let notifications = self.data.notifications.clone();
+        let memory = self.kiwi_memory_input.clone();
+        let java = self.java_path_input.clone();
+        let jvm = self.jvm_opts_input.clone();
+        let gc_options = [JvmGcOpts::Default, JvmGcOpts::G1GC, JvmGcOpts::None];
+        let selected = gc_options
+            .iter()
+            .position(|choice| *choice == settings.read(cx).settings.kiwi_runtime.jvm_gc_opts)
+            .unwrap_or(0);
+        let gc = super::common::segmented(
+            "kiwi-default-gc",
+            ["Авто", "G1GC", "Без параметров"].map(str::to_string),
+            selected,
+            {
+                let settings = settings.clone();
+                let sender = sender.clone();
+                move |index, _, cx| {
+                    if let Some(choice) = gc_options.get(index) {
+                        let mut view = settings.read(cx).settings.clone();
+                        view.kiwi_runtime.jvm_gc_opts = *choice;
+                        sender.send(MessageToBackend::SetLauncherSettings(view));
+                    }
+                }
+            },
+        );
+        let save = Button::new("kiwi-save-runtime")
+            .outline()
+            .label("Сохранить параметры запуска")
+            .on_click(move |_, _, cx| {
+                let value = memory.read(cx).value();
+                let xmx_mb = if value.trim().is_empty() {
+                    None
+                } else if let Ok(value) = value.trim().parse::<u64>()
+                    && value >= 1024
+                {
+                    Some(value)
+                } else {
+                    notifications.update(cx, |entries, cx| {
+                        entries.push(
+                            NotificationLevel::Error,
+                            "Укажи объём памяти целым числом от 1024 МБ.",
+                            cx,
+                        );
+                    });
+                    return;
+                };
+                let java_path = java.read(cx).value().trim().to_string();
+                let jvm_opts = jvm.read(cx).value().trim().to_string();
+                let mut view = settings.read(cx).settings.clone();
+                view.kiwi_runtime.xmx_mb = xmx_mb;
+                view.kiwi_runtime.java_path = (!java_path.is_empty()).then_some(java_path);
+                view.kiwi_runtime.jvm_opts = (!jvm_opts.is_empty()).then_some(jvm_opts);
+                sender.send(MessageToBackend::SetLauncherSettings(view));
+                notifications.update(cx, |entries, cx| {
+                    entries.push(
+                        NotificationLevel::Info,
+                        "Параметры будут применены при установке сборки.",
+                        cx,
+                    );
+                });
+            });
+        group("Параметры запуска", cx).child(
+            group_box(cx)
+                .p_4()
+                .gap_3()
+                .child(div().text_sm().child("Память (МБ)"))
+                .child(Input::new(&self.kiwi_memory_input).small())
+                .child(div().text_sm().child("Путь к Java 17"))
+                .child(Input::new(&self.java_path_input).small())
+                .child(div().text_sm().child(t::instances::jvm_gc_opts_title()))
+                .child(gc)
+                .child(div().text_sm().child(t::instances::jvm_opts()))
+                .child(Input::new(&self.jvm_opts_input).small())
+                .child(save),
+        )
+    }
+
     pub(super) fn render_settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.data.settings.read(cx).settings.clone();
         let sender = self.data.backend_sender.clone();
@@ -144,8 +224,16 @@ impl InstancesPage {
                 });
             });
 
+        let runtime = match self
+            .selected_instance()
+            .and_then(|handle| self.find_instance(handle, cx))
+        {
+            Some(instance) => self.runtime_tab(&instance, cx),
+            None => self.render_kiwi_runtime_defaults(cx),
+        };
         scroll(
             page(t::common::settings(), cx)
+                .child(runtime)
                 .child(
                     group(t::settings::general(), cx).child(
                         group_box(cx)
@@ -212,193 +300,187 @@ impl InstancesPage {
         )
     }
 
-    pub(super) fn render_accounts(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let accounts = self.data.accounts.read(cx).accounts.clone();
+    pub(super) fn render_kiwi_accounts(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let active = self
+            .data
+            .accounts
+            .read(cx)
+            .accounts
+            .iter()
+            .find(|account| account.selected)
+            .cloned();
         let sender = self.data.backend_sender.clone();
-        let mut rows = Vec::new();
-        for (index, account) in accounts.iter().enumerate() {
-            if index > 0 {
-                rows.push(row_divider(cx));
-            }
-            let key = account.key.clone();
-            let sender = sender.clone();
-            let name = account.data.user_info.username.clone();
-            rows.push(
+        let authorize = Button::new("sign-in-elyby")
+            .accessibility_label("Авторизоваться на Ely.by")
+            .w_full()
+            .h(px(32.0))
+            .ghost()
+            .child(
                 h_flex()
-                    .px_4()
-                    .py_2p5()
-                    .gap_3()
+                    .gap_2()
                     .items_center()
-                    .child(super::common::avatar(&account.data.user_info.username).small())
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .child(account.data.user_info.username.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .child(provider_label(&account.provider)),
-                            ),
+                        div()
+                            .size(px(23.0))
+                            .rounded_sm()
+                            .bg(gpui_kit::rgb(0x00875c))
+                            .text_color(gpui_kit::white())
+                            .font_bold()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child("E"),
                     )
                     .child(
-                        Button::new(SharedString::from(format!(
-                            "remove-account-{}-{}",
-                            key.0, key.1
-                        )))
-                        .small()
-                        .ghost()
-                        .icon(IconName::Trash)
-                        .tooltip(t::common::remove())
-                        .on_click(move |_, window, cx| {
-                            let sender = sender.clone();
-                            let key = key.clone();
-                            confirm_remove(name.clone(), window, cx, move || {
-                                sender.send(MessageToBackend::RemoveAccount(key.clone()))
-                            });
-                        }),
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .child("Авторизоваться на Ely.by"),
                     ),
-            );
-        }
-
-        let add_provider = |id: &'static str, provider: AuthProviderConfig, label: &'static str| {
-            let sender = sender.clone();
-            Button::new(id)
-                .small()
-                .outline()
-                .label(label)
-                .on_click(move |_, _, _| {
-                    sender.send(MessageToBackend::StartAddAccount(provider.clone()))
-                })
-        };
-        let offline = h_flex()
-            .gap_2()
-            .child(
-                div()
-                    .w(px(200.0))
-                    .child(Input::new(&self.offline_nickname_input).small()),
             )
-            .child(
-                Button::new("add-offline")
-                    .small()
-                    .outline()
-                    .label(t::accounts::add_offline())
-                    .on_click(cx.listener(|page, _, window, cx| page.add_offline(window, cx))),
-            );
-        let advanced = Button::new("add-account-advanced")
-            .small()
-            .outline()
-            .label(t::accounts::advanced())
-            .on_click(cx.listener(|page, _, window, cx| page.open_advanced_accounts(window, cx)));
+            .on_click(cx.listener(|page, _, window, cx| page.open_elyby_login(window, cx)));
 
         scroll(
-            page(t::accounts::title(), cx)
-                .map(|this| {
-                    if rows.is_empty() {
-                        this.child(muted(t::accounts::no_accounts_yet(), cx))
-                    } else {
-                        this.child(group_box(cx).children(rows))
-                    }
+            page("Аккаунт", cx)
+                .when_some(active, |this, account| {
+                    let key = account.key.clone();
+                    let name = account.data.user_info.username.clone();
+                    let sender = sender.clone();
+                    this.child(
+                        group_box(cx).p_3().child(
+                            h_flex()
+                                .gap_2()
+                                .items_center()
+                                .child(super::common::avatar(&name).small())
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_semibold()
+                                                .truncate()
+                                                .child(name.clone()),
+                                        )
+                                        .child(muted(provider_label(&account.provider), cx)),
+                                )
+                                .child(
+                                    Button::new("kiwi-logout")
+                                        .small()
+                                        .outline()
+                                        .label("Выйти")
+                                        .on_click(move |_, window, cx| {
+                                            let key = key.clone();
+                                            let sender = sender.clone();
+                                            confirm_remove(name.clone(), window, cx, move || {
+                                                sender.send(MessageToBackend::RemoveAccount(
+                                                    key.clone(),
+                                                ));
+                                            });
+                                        }),
+                                ),
+                        ),
+                    )
                 })
                 .child(
-                    group(t::accounts::add_account_section(), cx).child(
-                        group_box(cx)
-                            .child(setting_row(
-                                t::providers::microsoft(),
-                                None,
-                                add_provider(
-                                    "add-microsoft",
-                                    AuthProviderConfig::Microsoft(MicrosoftAuthProvider {}),
-                                    t::accounts::add_microsoft(),
-                                ),
-                                cx,
-                            ))
-                            .child(row_divider(cx))
-                            .child(setting_row(t::providers::offline(), None, offline, cx))
-                            .child(row_divider(cx))
-                            .child(setting_row(
-                                t::providers::elyby(),
-                                None,
-                                Button::new("sign-in-elyby")
+                    div()
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(gpui_kit::rgb(0x64696a))
+                        .bg(gpui_kit::rgb(0x494e4e))
+                        .child(authorize),
+                )
+                .child(
+                    group("Вход по нику", cx).child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .child(Input::new(&self.offline_nickname_input).small()),
+                            )
+                            .child(
+                                Button::new("add-offline")
                                     .small()
                                     .outline()
-                                    .label("Войти через Ely.by")
+                                    .label("Войти")
                                     .on_click(cx.listener(|page, _, window, cx| {
-                                        page.open_elyby_login(window, cx);
+                                        page.add_offline(window, cx)
                                     })),
-                                cx,
-                            ))
-                            .child(row_divider(cx))
-                            .child(setting_row(
-                                t::accounts::advanced_section(),
-                                Some(t::accounts::advanced_desc().into()),
-                                advanced,
-                                cx,
-                            )),
+                            ),
                     ),
+                )
+                .child(
+                    Button::new("add-account-advanced")
+                        .small()
+                        .ghost()
+                        .label("Дополнительно")
+                        .on_click(cx.listener(|page, _, window, cx| {
+                            page.open_advanced_accounts(window, cx)
+                        })),
                 ),
         )
     }
 
-    fn open_elyby_login(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let username = cx.new(|cx| InputState::new(window, cx).placeholder("Почта или ник Ely.by"));
-        let password = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Пароль")
-                .masked(true)
-        });
-        let code = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Код 2FA, если включён")
-                .masked(true)
-        });
+    pub(super) fn open_elyby_login(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.data.settings.clone();
         let sender = self.data.backend_sender.clone();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let username = username.clone();
-            let password = password.clone();
-            let code = code.clone();
+        let start = {
             let sender = sender.clone();
-            dialog.w(px(420.0)).title("Вход через Ely.by").child(
+            move |client_id: String| {
+                sender.send(MessageToBackend::StartAddAccount(
+                    AuthProviderConfig::ElyBy(ElyByAuthProvider::new(client_id)),
+                ));
+            }
+        };
+        let configured = settings
+            .read(cx)
+            .settings
+            .elyby_client_id
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .or(launcher_build_config::LAUNCHER_ELYBY_CLIENT_ID);
+        if let Some(client_id) = configured {
+            start(client_id.trim().to_owned());
+            return;
+        }
+
+        let client_id =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Client ID приложения Ely.by"));
+        window.open_dialog(cx, move |dialog, _, _| {
+            let client_id = client_id.clone();
+            let settings = settings.clone();
+            let sender = sender.clone();
+            let start = start.clone();
+            dialog.w(px(370.0)).title("Настройка Ely.by").child(
                 v_flex()
                     .gap_3()
-                    .child(Input::new(&username).small())
-                    .child(Input::new(&password).small())
-                    .child(Input::new(&code).small())
+                    .child(div().text_sm().child("Укажи идентификатор настольного приложения. При регистрации укажи этот адрес возврата."))
+                    .child(div().text_sm().child(ELYBY_REGISTRATION_REDIRECT))
+                    .child(Input::new(&client_id).small())
                     .child(
                         Button::new("submit-elyby-login")
-                            .small()
-                            .outline()
-                            .label("Войти")
+                            .primary()
+                            .label("Продолжить в браузере")
                             .on_click(move |_, window, cx| {
-                                let credentials = ElyByCredentials {
-                                    username: username.read(cx).value().trim().to_string(),
-                                    password: password.read(cx).value().to_string(),
-                                    code: code.read(cx).value().trim().to_string(),
-                                };
-                                if credentials.username.is_empty()
-                                    || credentials.password.is_empty()
-                                {
+                                let id = client_id.read(cx).value().trim().to_string();
+                                if id.is_empty() || id.contains(['/', ':']) {
                                     return;
                                 }
-                                password.update(cx, |input, cx| input.set_value("", window, cx));
-                                code.update(cx, |input, cx| input.set_value("", window, cx));
-                                sender.send(MessageToBackend::StartElyByLogin(credentials));
+                                let mut view = settings.read(cx).settings.clone();
+                                view.elyby_client_id = Some(id.clone());
+                                sender.send(MessageToBackend::SetLauncherSettings(view));
+                                start(id);
                                 window.close_dialog(cx);
                             }),
-                    ),
+                    )
+                    .child(Button::new("register-elyby-client")
+                        .ghost()
+                        .label("Создать приложение в Ely.by")
+                        .on_click(|_, _, _| {
+                            let _ = open::that_detached("https://account.ely.by/dev/applications/new");
+                        })),
             )
         });
     }
@@ -406,101 +488,48 @@ impl InstancesPage {
     fn open_advanced_accounts(&self, window: &mut Window, cx: &mut App) {
         let sender = self.data.backend_sender.clone();
         let telegram = self.telegram_base_url_input.clone();
-        let client_id = self.elyby_client_id_input.clone();
-        let client_secret = self.elyby_client_secret_input.clone();
-        let launcher = self.elyby_launcher_name_input.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             let telegram_sender = sender.clone();
-            let elyby_sender = sender.clone();
             let telegram = telegram.clone();
-            let client_id = client_id.clone();
-            let client_secret = client_secret.clone();
-            let launcher = launcher.clone();
             dialog
-                .w(px(440.0))
+                .w(px(370.0))
                 .title(t::accounts::advanced_section())
                 .child(
-                    v_flex()
-                        .gap_4()
-                        .child(
-                            v_flex()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_sm()
-                                        .font_semibold()
-                                        .child(t::providers::telegram()),
-                                )
-                                .child(Input::new(&telegram).small())
-                                .child(
-                                    Button::new("add-telegram")
-                                        .small()
-                                        .outline()
-                                        .label(t::accounts::add_telegram())
-                                        .on_click({
-                                            let telegram = telegram.clone();
-                                            move |_, window, cx| {
-                                                let auth_base_url =
-                                                    telegram.read(cx).value().trim().to_string();
-                                                if auth_base_url.is_empty() {
-                                                    return;
-                                                }
-                                                telegram_sender.send(
-                                                    MessageToBackend::StartAddAccount(
-                                                        AuthProviderConfig::Telegram(
-                                                            TGAuthProvider { auth_base_url },
-                                                        ),
-                                                    ),
-                                                );
-                                                window.close_dialog(cx);
-                                            }
-                                        }),
-                                ),
-                        )
-                        .child(
-                            v_flex()
-                                .gap_2()
-                                .child(div().text_sm().font_semibold().child(t::providers::elyby()))
-                                .child(labeled(
-                                    t::placeholders::client_id(),
-                                    Input::new(&client_id).small(),
-                                ))
-                                .child(labeled(
-                                    t::placeholders::client_secret(),
-                                    Input::new(&client_secret).small(),
-                                ))
-                                .child(labeled(
-                                    t::placeholders::launcher_name(),
-                                    Input::new(&launcher).small(),
-                                ))
-                                .child(
-                                    Button::new("add-elyby")
-                                        .small()
-                                        .outline()
-                                        .label(t::accounts::add_elyby())
-                                        .on_click(move |_, window, cx| {
-                                            let id = client_id.read(cx).value().trim().to_string();
-                                            let secret =
-                                                client_secret.read(cx).value().trim().to_string();
-                                            let name = launcher.read(cx).value().trim().to_string();
-                                            if id.is_empty() || secret.is_empty() {
+                    v_flex().gap_4().child(
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .child(t::providers::telegram()),
+                            )
+                            .child(Input::new(&telegram).small())
+                            .child(
+                                Button::new("add-telegram")
+                                    .small()
+                                    .outline()
+                                    .label(t::accounts::add_telegram())
+                                    .on_click({
+                                        let telegram = telegram.clone();
+                                        move |_, window, cx| {
+                                            let auth_base_url =
+                                                telegram.read(cx).value().trim().to_string();
+                                            if auth_base_url.is_empty() {
                                                 return;
                                             }
-                                            elyby_sender.send(MessageToBackend::StartAddAccount(
-                                                AuthProviderConfig::ElyBy(ElyByAuthProvider::new(
-                                                    id,
-                                                    secret,
-                                                    if name.is_empty() {
-                                                        t::auth::default_launcher_name().to_string()
-                                                    } else {
-                                                        name
-                                                    },
-                                                )),
-                                            ));
+                                            telegram_sender.send(
+                                                MessageToBackend::StartAddAccount(
+                                                    AuthProviderConfig::Telegram(TGAuthProvider {
+                                                        auth_base_url,
+                                                    }),
+                                                ),
+                                            );
                                             window.close_dialog(cx);
-                                        }),
-                                ),
-                        ),
+                                        }
+                                    }),
+                            ),
+                    ),
                 )
         });
     }
@@ -691,13 +720,6 @@ impl InstancesPage {
                 ),
         )
     }
-}
-
-fn labeled(label: &'static str, field: impl IntoElement) -> gpui_kit::Div {
-    v_flex()
-        .gap_1()
-        .child(div().text_xs().child(label))
-        .child(field)
 }
 
 fn confirm_remove(

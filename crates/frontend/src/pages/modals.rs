@@ -24,7 +24,8 @@ use super::instances::InstancesPage;
 
 fn modal_shell(title: &'static str, cx: &App) -> gpui_kit::Div {
     v_flex()
-        .w(px(440.0))
+        .w_full()
+        .max_w(px(440.0))
         .gap_4()
         .p_6()
         .rounded(cx.theme().radius_lg)
@@ -44,7 +45,7 @@ fn modal_overlay(cx: &App) -> gpui_kit::Div {
         .flex()
         .items_start()
         .justify_center()
-        .pt(px(96.0))
+        .p_3()
         .bg(cx.theme().overlay)
 }
 
@@ -427,6 +428,7 @@ impl InstancesPage {
         };
         let instances = self.data.instances.read(cx).entries.clone();
         let sender = self.data.backend_sender.clone();
+        let is_browser = matches!(&message, AuthMessage::Browser { .. });
         let (url, instruction, device_code) = match &message {
             AuthMessage::Link { url } => {
                 (url.clone(), t::auth::continue_in_browser(url.clone()), None)
@@ -435,6 +437,11 @@ impl InstancesPage {
                 url.clone(),
                 t::auth::continue_in_browser_with_code(url.clone(), code.clone()),
                 Some(code.clone()),
+            ),
+            AuthMessage::Browser { url } => (
+                url.clone(),
+                "Заверши вход на сайте Ely.by и вернись в лаунчер.".to_string(),
+                None,
             ),
         };
         let context_hint = auth_session.context.as_ref().map(|context| match context {
@@ -447,57 +454,68 @@ impl InstancesPage {
         });
 
         modal_overlay(cx).child(
-            modal_shell(t::auth::authorization(), cx)
-                .when_some(context_hint, |this, hint| {
-                    this.child(TextView::markdown("auth-context", hint).selectable(true))
-                })
-                .child(TextView::markdown("auth-instruction", instruction).selectable(true))
-                .when_some(device_code, |this, code| {
-                    this.child(
-                        TextView::markdown("auth-device-code", t::auth::device_code(code))
-                            .selectable(true),
-                    )
-                })
-                .when_some(auth_session.qr_image.clone(), |this, qr_image| {
-                    let qr_size = qr_image.size(0);
-                    let w = px(u32::from(qr_size.width) as f32);
-                    let h = px(u32::from(qr_size.height) as f32);
-                    this.child(
-                        div().flex().justify_center().child(
-                            div()
-                                .p(px(4.0))
-                                .bg(gpui_kit::white())
-                                .rounded(cx.theme().radius)
-                                .child(
-                                    img(ImageSource::Render(qr_image))
-                                        .object_fit(ObjectFit::Fill)
-                                        .w(w)
-                                        .h(h),
-                                ),
-                        ),
-                    )
-                })
-                .child(
-                    Button::new("auth-open-link")
-                        .primary()
-                        .icon(gpui_kit::assets::IconName::ExternalLink)
-                        .label(t::auth::open_link())
-                        .on_click({
-                            let url = url.clone();
-                            move |_, _, _| {
-                                let _ = open::that(&url);
-                            }
-                        }),
+            modal_shell(
+                if is_browser {
+                    "Вход через Ely.by"
+                } else {
+                    t::auth::authorization()
+                },
+                cx,
+            )
+            .when_some(context_hint, |this, hint| {
+                this.child(TextView::markdown("auth-context", hint).selectable(true))
+            })
+            .child(TextView::markdown("auth-instruction", instruction).selectable(true))
+            .when_some(device_code, |this, code| {
+                this.child(
+                    TextView::markdown("auth-device-code", t::auth::device_code(code))
+                        .selectable(true),
                 )
-                .child(
-                    h_flex().justify_end().child(
-                        Button::new("auth-cancel")
-                            .label(t::common::cancel())
-                            .on_click(move |_, _, _| {
-                                sender.send(MessageToBackend::CancelAuth);
-                            }),
+            })
+            .when_some(auth_session.qr_image.clone(), |this, qr_image| {
+                let qr_size = qr_image.size(0);
+                let w = px(u32::from(qr_size.width) as f32);
+                let h = px(u32::from(qr_size.height) as f32);
+                this.child(
+                    div().flex().justify_center().child(
+                        div()
+                            .p(px(4.0))
+                            .bg(gpui_kit::white())
+                            .rounded(cx.theme().radius)
+                            .child(
+                                img(ImageSource::Render(qr_image))
+                                    .object_fit(ObjectFit::Fill)
+                                    .w(w)
+                                    .h(h),
+                            ),
                     ),
+                )
+            })
+            .child(
+                Button::new("auth-open-link")
+                    .primary()
+                    .icon(gpui_kit::assets::IconName::ExternalLink)
+                    .label(if is_browser {
+                        "Открыть Ely.by"
+                    } else {
+                        t::auth::open_link()
+                    })
+                    .on_click({
+                        let url = url.clone();
+                        move |_, _, _| {
+                            let _ = open::that(&url);
+                        }
+                    }),
+            )
+            .child(
+                h_flex().justify_end().child(
+                    Button::new("auth-cancel")
+                        .label(t::common::cancel())
+                        .on_click(move |_, _, _| {
+                            sender.send(MessageToBackend::CancelAuth);
+                        }),
                 ),
+            ),
         )
     }
 }

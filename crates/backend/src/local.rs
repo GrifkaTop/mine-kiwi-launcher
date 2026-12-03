@@ -8,11 +8,13 @@ use generate::instance::{InstanceGenerator, InstanceSpec, Loader};
 use instance::{
     instance_metadata::{InstallCause, InstallParams, ResourceSyncMode},
     mod_sync::ModSyncSettings,
-    storage::{InstanceHandle, InstanceStorage, LocalInstance, allocate_local_dir_name},
+    storage::{
+        InstanceHandle, InstanceStorage, InstanceUserSettings, LocalInstance,
+        allocate_local_dir_name, save_instance_settings,
+    },
     version_metadata::OsArch,
 };
 use launcher_bridge::{LocalLoader, ProgressUnit, SOCIETY_PROFILE_LABEL, TaskKind};
-use tokio::sync::mpsc;
 use url::Url;
 use utils::{
     adaptive_download, files,
@@ -21,13 +23,12 @@ use utils::{
 };
 
 use crate::{
-    BackendEvent,
     catalog::BackendCatalogEntry,
-    install::{InstallOutput, install_game_files, persist_java_installation, resolve_java},
+    install::{InstallOutput, install_game_files, resolve_java},
     tasks::InstanceTaskList,
 };
 
-mod society;
+pub(crate) mod society;
 
 #[derive(Clone)]
 pub(crate) struct CreateLocalParams {
@@ -45,10 +46,10 @@ pub(crate) struct CreateLocalRequest {
     pub loader: LocalLoader,
     pub loader_version: Option<String>,
     pub install_mine_kiwi: bool,
+    pub runtime: Option<InstanceUserSettings>,
     pub launcher_dir: PathBuf,
     pub client: reqwest::Client,
     pub frontend: launcher_bridge::FrontendSender,
-    pub internal: mpsc::UnboundedSender<BackendEvent>,
     pub tasks: InstanceTaskList,
 }
 
@@ -121,13 +122,13 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
         .with_data_dir(data_dir.clone());
     instance_dir.ensure_dir();
 
-    let internal = request.internal.clone();
     let tasks = request.tasks.clone();
 
+    let minecraft_version = request.minecraft_version.trim().to_owned();
     let generate_progress = tasks.task(
         TaskKind::Generate,
-        ProgressUnit::Items,
-        launcher_i18n::progress::generating_local_instance(),
+        ProgressUnit::Bytes,
+        launcher_i18n::progress::fetching_minecraft_version(minecraft_version.clone()),
     );
 
     let work_dir = data_dir.as_path().to_path_buf();
@@ -139,7 +140,7 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
             display_name: request
                 .install_mine_kiwi
                 .then(|| instance::localized::LocalizedString::Plain(SOCIETY_PROFILE_LABEL.into())),
-            minecraft_version: request.minecraft_version.trim().to_string(),
+            minecraft_version,
             mod_loader: map_loader(request.loader),
             loader_version: request
                 .loader_version
@@ -156,7 +157,7 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
         },
         remote_config: None,
     }
-    .generate(&instance_dir, &work_dir, &OsArch::All)
+    .generate(&instance_dir, &work_dir, &OsArch::All, &generate_progress)
     .await?;
 
     generate_progress.finish();
@@ -208,7 +209,7 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
             let copy_progress = tasks.task(
                 TaskKind::Copy,
                 ProgressUnit::Items,
-                launcher_i18n::progress::copying_files(),
+                launcher_i18n::progress::copying_game_libraries(),
             );
             files::copy_files_if_different(result.copy_tasks, copy_progress).await?;
         }
@@ -233,17 +234,23 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
         )
         .await
     };
+    let java_path = request
+        .runtime
+        .as_ref()
+        .and_then(|settings| settings.java_path.as_deref());
     let (files_result, java_result) = tokio::join!(
         files_future,
-        resolve_java(&request.client, &metadata, &data_dir, None, &tasks),
+        resolve_java(&request.client, &metadata, &data_dir, java_path, &tasks),
     );
     files_result?;
     let java = java_result?;
     if request.install_mine_kiwi {
-        society::install(&instance_dir, &tasks).await?;
+        society::install(&instance_dir, &tasks, false).await?;
         metadata.save(&instance_dir).await?;
     }
-    persist_java_installation(request.handle.clone(), &java, &internal);
+    let mut settings = request.runtime.unwrap_or_default();
+    settings.java_path = Some(java.path.to_string_lossy().into_owned());
+    save_instance_settings(&instance_dir, &settings).await?;
 
     let instance = LocalInstance::new_local_with_handle(request.handle, request.dir_name);
 

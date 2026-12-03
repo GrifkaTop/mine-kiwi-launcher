@@ -12,9 +12,9 @@ use serde::Deserialize;
 use tokio::io::AsyncWriteExt as _;
 use utils::{
     files::{self, CopyTask},
-    java::{download_java, get_java},
+    java::{self, download_java, get_java},
     paths::{DataDir, LibrariesDir, VersionsDir},
-    progress,
+    progress::ProgressTracker,
 };
 
 const FORGE_MAVEN_METADATA_URL: &str =
@@ -430,40 +430,56 @@ async fn run_forge_command(
     forge_installer_path: &Path,
     forge_work_dir: &Path,
 ) -> Result<(), RunForgeCommandError> {
-    let mut cmd = tokio::process::Command::new(&to_abs_path_str(java_path)?);
-    cmd.args(utils::java_proxy::jvm_args_from_env())
-        .current_dir(&to_abs_path_str(forge_work_dir)?)
-        .arg("-jar")
-        .arg(&to_abs_path_str(forge_installer_path)?)
-        .arg("--installClient")
-        .arg(".");
+    let java = to_abs_path_str(java_path)?;
+    let work_dir = to_abs_path_str(forge_work_dir)?;
+    let installer = to_abs_path_str(forge_installer_path)?;
+    let command = || {
+        let mut cmd = java::command(&java);
+        cmd.kill_on_drop(true)
+            .args(utils::java_proxy::jvm_args_from_env())
+            .current_dir(&work_dir)
+            .arg("-jar")
+            .arg(&installer);
+        cmd
+    };
+    let mut cmd = command();
+    cmd.args(["--installClient", "."]);
     info!("Running forge installer: {cmd:?}");
 
-    let output = cmd.output().await?;
+    let mut output = cmd.output().await?;
+    if !output.status.success()
+        && output.stderr.is_empty()
+        && String::from_utf8_lossy(&output.stdout).contains("Task: MERGE_MAPPING")
+    {
+        warn!(
+            "Forge installer stopped during mapping ({}); retrying once",
+            output.status
+        );
+        output = cmd.output().await?;
+    }
     if !output.status.success() {
         let stderr_str = String::from_utf8_lossy(&output.stderr);
         if stderr_str.contains("'installClient' is not a recognized option") {
             info!("Retrying without '--installClient' argument.");
-            let mut retry_cmd = tokio::process::Command::new(&to_abs_path_str(java_path)?);
-            retry_cmd
-                .args(utils::java_proxy::jvm_args_from_env())
-                .current_dir(&to_abs_path_str(forge_work_dir)?)
-                .arg("-jar")
-                .arg(&to_abs_path_str(forge_installer_path)?);
-            let retry_output = retry_cmd.output().await?;
+            let retry_output = command().output().await?;
             if !retry_output.status.success() {
                 log_forge_installer_output(
                     "Forge installer retry",
                     &retry_output.stdout,
                     &retry_output.stderr,
                 );
-                return Err(RunForgeCommandError::RetryFailed(
-                    String::from_utf8_lossy(&retry_output.stderr).to_string(),
-                ));
+                return Err(RunForgeCommandError::RetryFailed(format!(
+                    "{}: {}",
+                    retry_output.status,
+                    String::from_utf8_lossy(&retry_output.stderr)
+                )));
             }
         } else {
             log_forge_installer_output("Forge installer", &output.stdout, &output.stderr);
-            return Err(RunForgeCommandError::CommandFailed(stderr_str.to_string()));
+            return Err(RunForgeCommandError::CommandFailed(format!(
+                "{}: {stderr_str}",
+                output.status
+            )));
         }
     }
 
@@ -477,6 +493,7 @@ pub async fn install_forge(
     forge_version: &str,
     vanilla_metadata: &VersionMetadata,
     loader: &Loader,
+    progress: &dyn ProgressTracker,
 ) -> Result<String, InstallForgeError> {
     std::fs::create_dir_all(forge_work_dir)?;
 
@@ -495,23 +512,35 @@ pub async fn install_forge(
             });
 
         info!("Getting java {}", java_version);
+        progress.set_message(&launcher_i18n::progress::checking_java_for_loader(
+            java_version.clone(),
+            loader.to_string(),
+        ));
         let java_installation;
         if let Some(existing_java_installation) = get_java(&java_version, launcher_data_dir).await {
             java_installation = existing_java_installation;
         } else {
             info!("Java installation not found, downloading");
 
+            progress.set_message(&launcher_i18n::progress::downloading_java_for_loader(
+                java_version.clone(),
+                loader.to_string(),
+            ));
             java_installation = download_java(
                 client,
                 &java_version,
                 launcher_data_dir,
-                progress::no_progress_bar(),
-                None,
+                progress,
+                Some(launcher_i18n::progress::unpacking_java()),
             )
             .await?;
         }
 
         info!("Downloading forge installer");
+        progress.set_message(&launcher_i18n::progress::downloading_loader_installer(
+            loader.to_string(),
+            forge_version.to_owned(),
+        ));
         let full_version = match loader {
             Loader::Forge => get_full_version(minecraft_version, forge_version),
             Loader::Neoforge => forge_version.to_string(),
@@ -521,6 +550,9 @@ pub async fn install_forge(
 
         trick_forge(forge_work_dir, minecraft_version)?;
 
+        progress.set_message(&launcher_i18n::progress::applying_loader(
+            loader.to_string(),
+        ));
         run_forge_command(
             &java_installation.path,
             &forge_installer_path,
@@ -644,6 +676,7 @@ impl<'a> ForgeGenerator<'a> {
         client: &Client,
         output_dir: &DataDir,
         work_dir: &Path,
+        progress: &dyn ProgressTracker,
     ) -> Result<GeneratorResult, ForgeGenerateError> {
         let minecraft_version = self.vanilla_metadata.id.clone();
 
@@ -654,6 +687,9 @@ impl<'a> ForgeGenerator<'a> {
             minecraft_version
         );
 
+        progress.set_message(&launcher_i18n::progress::checking_loader_version(
+            self.loader.to_string(),
+        ));
         let forge_version = get_forge_version(
             client,
             &minecraft_version,
@@ -675,12 +711,16 @@ impl<'a> ForgeGenerator<'a> {
             &forge_version,
             self.vanilla_metadata,
             &self.loader,
+            progress,
         )
         .await?;
 
         let installer_data_dir = DataDir::new(installer_work_dir.to_path_buf());
 
         info!("Reading forge version metadata");
+        progress.set_message(&launcher_i18n::progress::reading_loader_libraries(
+            self.loader.to_string(),
+        ));
         let forge_metadata = VersionMetadata::read_local(&installer_data_dir, &id).await?;
 
         let installer_libraries_dir = LibrariesDir::root().to_fs(&installer_data_dir);

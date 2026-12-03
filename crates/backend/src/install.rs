@@ -250,11 +250,6 @@ async fn install_local_only_instance(
     request: InstallRequest,
     local: LocalInstance,
 ) -> anyhow::Result<InstallOutput> {
-    if request.cause != InstallCause::Run {
-        return Err(anyhow::anyhow!(
-            "local-only instance cannot be updated from a backend"
-        ));
-    }
     if !local.is_installed() {
         return Err(anyhow!(
             "attempting to run an instance that is not installed"
@@ -280,6 +275,16 @@ async fn install_local_only_instance(
     let metadata = InstanceMetadata::read_local(&instance_dir)
         .await
         .map_err(|err| anyhow!("failed to read local instance metadata: {err}"))?;
+    let is_society = metadata
+        .display_name
+        .as_ref()
+        .and_then(|name| name.resolve("ru"))
+        == Some(launcher_bridge::SOCIETY_PROFILE_LABEL);
+    if request.cause == InstallCause::Update && !is_society {
+        return Err(anyhow!(
+            "local-only instance cannot be updated from a backend"
+        ));
+    }
     let previous_mod_entries = metadata.mod_entries.clone();
     let previous_content_rules = metadata.content_rules.clone();
     let optional_sets_enabled = mod_sync::resolve_optional_set_enabled(
@@ -288,8 +293,8 @@ async fn install_local_only_instance(
     );
     let install_params = InstallParams {
         instance_dir: instance_dir.clone(),
-        cause: InstallCause::Run,
-        force_overwrite: request.force_overwrite,
+        cause: request.cause,
+        force_overwrite: false,
         previous_mod_entries,
         previous_content_rules,
         optional_sets_enabled,
@@ -313,6 +318,9 @@ async fn install_local_only_instance(
     );
     files_result?;
     let java = java_result?;
+    if request.cause == InstallCause::Update {
+        crate::local::society::install(&instance_dir, &tasks, request.force_overwrite).await?;
+    }
     persist_java_installation(local.handle.clone(), &java, &internal);
     metadata.save(&instance_dir).await?;
 

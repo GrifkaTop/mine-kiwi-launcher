@@ -1,5 +1,5 @@
-use gpui_kit::component::{ActiveTheme, v_flex};
-use gpui_kit::{App, div, prelude::*, px, relative};
+use gpui_kit::component::{ActiveTheme, Sizable as _, h_flex, spinner::Spinner, v_flex};
+use gpui_kit::{App, IntoElement, Role, div, prelude::*, px, relative};
 use launcher_bridge::{InstanceTaskView, ProgressUnit};
 
 pub fn format_progress(current: u64, total: u64, unit: ProgressUnit) -> String {
@@ -21,55 +21,54 @@ fn task_fraction(task: &InstanceTaskView) -> f32 {
     (task.current as f32 / task.total as f32).clamp(0.0, 1.0)
 }
 
-fn task_row(task: &InstanceTaskView, cx: &App) -> gpui_kit::Div {
-    let label = if task.total > 0 {
-        format!(
-            "{} · {}",
-            task.message,
-            format_progress(task.current, task.total, task.unit)
-        )
-    } else {
-        task.message.to_string()
-    };
+fn task_row(task: &InstanceTaskView, cx: &App) -> impl IntoElement {
     let color = cx.theme().muted;
     let radius = cx.theme().radius;
 
-    div()
+    let row = v_flex()
+        .id(("installation-progress", task.id))
+        .role(Role::Status)
+        .aria_label(task.message.to_string())
         .w_full()
-        .min_h(px(22.0))
-        .relative()
-        .overflow_hidden()
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_2()
         .rounded(radius)
-        .child(
+        .border_1()
+        .border_color(color)
+        .px_2()
+        .py_1()
+        .gap_1()
+        .text_xs();
+
+    if task.total == 0 {
+        return row.child(
+            h_flex()
+                .items_center()
+                .gap_2()
+                .child(Spinner::new().xsmall())
+                .child(div().min_w_0().flex_1().child(task.message.to_string())),
+        );
+    }
+
+    row.child(
+        h_flex()
+            .gap_2()
+            .items_start()
+            .child(div().min_w_0().flex_1().child(task.message.to_string()))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format_progress(task.current, task.total, task.unit)),
+            ),
+    )
+    .child(
+        div().h(px(3.0)).w_full().rounded_full().bg(color).child(
             div()
-                .absolute()
-                .top_0()
-                .left_0()
                 .h_full()
                 .w(relative(task_fraction(task)))
-                .rounded(radius)
-                .bg(color),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(radius)
-                .border_1()
-                .border_color(color),
-        )
-        .child(
-            div()
-                .relative()
-                .text_xs()
-                .text_center()
-                .line_clamp(1)
-                .child(label),
-        )
+                .rounded_full()
+                .bg(cx.theme().primary),
+        ),
+    )
 }
 
 pub fn task_progress_rows(tasks: &[InstanceTaskView], cx: &App) -> gpui_kit::Div {

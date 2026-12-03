@@ -46,6 +46,7 @@ fn main() {
         "LAUNCHER_APP_ID",
         "LAUNCHER_ICON",
         "LAUNCHER_DATA_DIR",
+        "LAUNCHER_ELYBY_CLIENT_ID",
         "INSTANCE_MANIFEST_URLS",
         "LAUNCHER_UPDATE_URL",
         "LAUNCHER_UPDATE_GITHUB",
@@ -61,6 +62,7 @@ fn main() {
         get_env("LAUNCHER_APP_ID", &build_env).unwrap_or_else(|| LAUNCHER_APP_ID_DEFAULT.into());
     let launcher_icon = get_env("LAUNCHER_ICON", &build_env);
     let data_dir = get_env("LAUNCHER_DATA_DIR", &build_env);
+    let elyby_client_id = get_env("LAUNCHER_ELYBY_CLIENT_ID", &build_env);
     if let Some(dir) = &data_dir
         && (dir.contains(['/', '\\']) || dir == "." || dir == "..")
     {
@@ -95,6 +97,7 @@ fn main() {
 pub const LAUNCHER_APP_ID: &str = {launcher_app_id:?};
 pub const LAUNCHER_ICON: Option<&str> = {launcher_icon:?};
 pub const LAUNCHER_DATA_DIR: Option<&str> = {data_dir:?};
+pub const LAUNCHER_ELYBY_CLIENT_ID: Option<&str> = {elyby_client_id:?};
 pub const INSTANCE_MANIFEST_URLS: &[&str] = &[{urls_literal}];
 pub const LAUNCHER_UPDATE_URL: Option<&str> = {update_url:?};
 pub const LAUNCHER_UPDATE_GITHUB: Option<&str> = {update_github:?};

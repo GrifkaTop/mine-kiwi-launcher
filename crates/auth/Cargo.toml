@@ -21,5 +21,6 @@ async-trait.workspace = true
 http-body-util = "0.1.5"
 reqwest.workspace = true
 oauth2 = "5.0.0"
+base64 = "0.22.1"
 uuid = { version = "1.29.3", features = ["serde", "v3", "v4"] }
 open.workspace = true

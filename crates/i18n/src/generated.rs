@@ -1760,6 +1760,7 @@ pub mod progress {
             "checking_java" => Some(checking_java()),
             "collecting_install_tasks" => Some(collecting_install_tasks()),
             "copying_files" => Some(copying_files()),
+            "copying_game_libraries" => Some(copying_game_libraries()),
             "downloading_files" => Some(downloading_files()),
             "downloading_install_files" => Some(downloading_install_files()),
             "downloading_metadata" => Some(downloading_metadata()),
@@ -1773,6 +1774,12 @@ pub mod progress {
             "syncing_optional_mods" => Some(syncing_optional_mods()),
             "unpacking_java" => Some(unpacking_java()),
             _ => None,
+        }
+    }
+    pub fn applying_loader(loader: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("{loader} подготавливает файлы Minecraft"),
+            _ => format!("{loader} is preparing the Minecraft files"),
         }
     }
     pub fn authenticating() -> &'static str {
@@ -1789,7 +1796,7 @@ pub mod progress {
     }
     pub fn checking_install_files() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Проверка файлов установки",
+            1 => "Проверяем файлы игры",
             _ => "Checking install files",
         }
     }
@@ -1799,9 +1806,21 @@ pub mod progress {
             _ => "Checking Java",
         }
     }
+    pub fn checking_java_for_loader(version: String, loader: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Проверяем Java {version} для {loader}"),
+            _ => format!("Checking Java {version} for {loader}"),
+        }
+    }
+    pub fn checking_loader_version(loader: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Проверяем версию {loader}"),
+            _ => format!("Checking the {loader} version"),
+        }
+    }
     pub fn collecting_install_tasks() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Подготовка к установке",
+            1 => "Составляем список файлов игры",
             _ => "Preparing to install",
         }
     }
@@ -1809,6 +1828,12 @@ pub mod progress {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Копирование файлов",
             _ => "Copying files",
+        }
+    }
+    pub fn copying_game_libraries() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Копируем библиотеки игры",
+            _ => "Copying game libraries",
         }
     }
     pub fn downloading_files() -> &'static str {
@@ -1819,8 +1844,20 @@ pub mod progress {
     }
     pub fn downloading_install_files() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Загрузка файлов установки",
+            1 => "Скачиваем файлы игры",
             _ => "Downloading install files",
+        }
+    }
+    pub fn downloading_java_for_loader(version: String, loader: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Скачиваем Java {version} для {loader}"),
+            _ => format!("Downloading Java {version} for {loader}"),
+        }
+    }
+    pub fn downloading_loader_installer(loader: String, version: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Скачиваем установщик {loader} {version}"),
+            _ => format!("Downloading the {loader} {version} installer"),
         }
     }
     pub fn downloading_metadata() -> &'static str {
@@ -1845,6 +1882,12 @@ pub mod progress {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Получение метаданных",
             _ => "Fetching metadata",
+        }
+    }
+    pub fn fetching_minecraft_version(version: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Получаем данные Minecraft {version}"),
+            _ => format!("Reading Minecraft {version} version details"),
         }
     }
     pub fn generating_local_instance() -> &'static str {
@@ -1875,6 +1918,12 @@ pub mod progress {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Java уже установлена",
             _ => "Java is already installed",
+        }
+    }
+    pub fn reading_loader_libraries(loader: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Подготавливаем библиотеки {loader}"),
+            _ => format!("Preparing the {loader} libraries"),
         }
     }
     pub fn syncing_optional_mods() -> &'static str {

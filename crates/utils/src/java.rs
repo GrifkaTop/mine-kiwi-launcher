@@ -5,8 +5,8 @@ use object::{Architecture, FileKind, Object};
 use regex::Regex;
 use reqwest::Client;
 use serde::Deserialize;
-use std::fs;
 use std::path::{Path, PathBuf};
+use std::{ffi::OsStr, fs};
 use tar::Archive;
 use tokio::process::Command;
 use url::Url;
@@ -111,15 +111,21 @@ fn resolve_binary_path(path: &Path) -> Option<PathBuf> {
     }
 }
 
-async fn read_java_version(path: &Path) -> Option<String> {
-    let mut cmd = Command::new(path);
+pub fn command(executable: impl AsRef<OsStr>) -> Command {
+    let command = Command::new(executable);
     #[cfg(target_os = "windows")]
-    {
+    let command = {
         use winapi::um::winbase::CREATE_NO_WINDOW;
 
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    let output = cmd.arg("-version").output().await.ok()?;
+        let mut command = command;
+        command.creation_flags(CREATE_NO_WINDOW);
+        command
+    };
+    command
+}
+
+async fn read_java_version(path: &Path) -> Option<String> {
+    let output = command(path).arg("-version").output().await.ok()?;
 
     let version_result = String::from_utf8_lossy(&output.stderr);
     let captures = JAVA_VERSION_RGX.captures(&version_result)?;

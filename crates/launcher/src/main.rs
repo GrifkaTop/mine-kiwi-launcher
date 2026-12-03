@@ -10,7 +10,14 @@ use log::LevelFilter;
 use utils::logging::setup_logger;
 
 fn main() -> anyhow::Result<()> {
-    let launcher_dir = launcher_dir();
+    let profile_dir = profile_dir();
+    let launcher_dir =
+        std::fs::read_to_string(profile_dir.join(launcher_backend::CONTENT_LOCATION))
+            .ok()
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| profile_dir.clone());
+    let install_on_open = std::env::args_os().any(|arg| arg == "--install-mine-kiwi");
     setup_logger(
         &launcher_dir.join("logs").join("launcher.log"),
         true,
@@ -24,8 +31,14 @@ fn main() -> anyhow::Result<()> {
 
     let backend_dir = launcher_dir.clone();
     runtime.spawn(async move {
-        if let Err(err) =
-            launcher_backend::run(backend_dir, backend_receiver, frontend_sender).await
+        if let Err(err) = launcher_backend::run(
+            backend_dir,
+            profile_dir,
+            install_on_open,
+            backend_receiver,
+            frontend_sender,
+        )
+        .await
         {
             log::error!("Launcher backend stopped with an error: {err:?}");
         }
@@ -34,7 +47,7 @@ fn main() -> anyhow::Result<()> {
     launcher_frontend::start(launcher_dir, backend_sender, frontend_receiver)
 }
 
-fn launcher_dir() -> PathBuf {
+fn profile_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("POTATO_LAUNCHER_DATA_DIR").filter(|dir| !dir.is_empty()) {
         return PathBuf::from(dir);
     }

@@ -26,7 +26,7 @@ use launcher_i18n as t;
 
 use super::common::{backend_display_name, backend_display_names, can_launch, status_dot};
 use super::modals::VersionList;
-use crate::component::{log_view::LogView, memory::MemoryControl};
+use crate::component::{log_view::LogView, memory::MemoryControl, window_bar::window_bar};
 use crate::entity::{
     DataEntities,
     account::AccountsUpdatedEvent,
@@ -41,8 +41,10 @@ use crate::{GoBack, OpenPalette, OpenSettings, RefreshAll};
 
 #[derive(Clone, PartialEq)]
 pub enum Route {
+    Home,
     Library,
     Instance(InstanceHandle),
+    GameSettings(InstanceHandle),
     Accounts,
     Backends,
     Settings,
@@ -79,11 +81,9 @@ pub struct InstancesPage {
     pub(super) backend_url_input: Entity<InputState>,
     pub(super) offline_nickname_input: Entity<InputState>,
     pub(super) telegram_base_url_input: Entity<InputState>,
-    pub(super) elyby_client_id_input: Entity<InputState>,
-    pub(super) elyby_client_secret_input: Entity<InputState>,
-    pub(super) elyby_launcher_name_input: Entity<InputState>,
     pub(super) jvm_opts_input: Entity<InputState>,
     pub(super) java_path_input: Entity<InputState>,
+    pub(super) kiwi_memory_input: Entity<InputState>,
     pub(super) create_local_name_input: Entity<InputState>,
     pub(super) create_local_mc_version_select: Entity<SelectState<VersionList>>,
     pub(super) create_local_loader_version_select: Entity<SelectState<VersionList>>,
@@ -101,17 +101,11 @@ impl InstancesPage {
             cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
         let backend_url_input = input(t::placeholders::manifest_url(), window, cx);
-        let offline_nickname_input = input(t::placeholders::offline_nickname(), window, cx);
+        let offline_nickname_input = input("Ник в Minecraft", window, cx);
         let telegram_base_url_input = input(t::placeholders::telegram_auth_base_url(), window, cx);
-        let elyby_client_id_input = input(t::placeholders::client_id(), window, cx);
-        let elyby_client_secret_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(t::placeholders::client_secret())
-                .masked(true)
-        });
-        let elyby_launcher_name_input = input(t::placeholders::launcher_name(), window, cx);
         let jvm_opts_input = input(t::placeholders::jvm_opts(), window, cx);
         let java_path_input = input(t::instances::java_path_auto_detect(), window, cx);
+        let kiwi_memory_input = input("Автоматически", window, cx);
         let create_local_name_input = input(t::placeholders::instance_name(), window, cx);
         let create_local_mc_version_select = cx
             .new(|cx| SelectState::new(VersionList::default(), None, window, cx).searchable(true));
@@ -213,7 +207,7 @@ impl InstancesPage {
         subscriptions.extend(enter_subscriptions);
         Self {
             data: data.clone(),
-            route: Route::Library,
+            route: Route::Home,
             filter: LibraryFilter::All,
             instance_tab: InstanceTab::Overview,
             sidebar_collapsed: false,
@@ -226,11 +220,9 @@ impl InstancesPage {
             backend_url_input,
             offline_nickname_input,
             telegram_base_url_input,
-            elyby_client_id_input,
-            elyby_client_secret_input,
-            elyby_launcher_name_input,
             jvm_opts_input,
             java_path_input,
+            kiwi_memory_input,
             create_local_name_input,
             create_local_mc_version_select,
             create_local_loader_version_select,
@@ -245,7 +237,7 @@ impl InstancesPage {
 
     pub(super) fn selected_instance(&self) -> Option<&InstanceHandle> {
         match &self.route {
-            Route::Instance(handle) => Some(handle),
+            Route::Instance(handle) | Route::GameSettings(handle) => Some(handle),
             _ => None,
         }
     }
@@ -265,8 +257,9 @@ impl InstancesPage {
     }
 
     pub fn navigate(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
-        let opening_instance =
-            matches!(&route, Route::Instance(handle) if self.selected_instance() != Some(handle));
+        let opening_instance = matches!(&route,
+            Route::Instance(handle) | Route::GameSettings(handle)
+            if self.selected_instance() != Some(handle));
         if let Route::Instance(handle) = &route
             && let Some(instance) = self.find_instance(handle, cx)
             && !self.filter_contains(&instance)
@@ -278,6 +271,21 @@ impl InstancesPage {
             self.instance_tab = InstanceTab::Overview;
             self.log_view = None;
             self.sync_instance_inputs(true, window, cx);
+        } else if matches!(self.route, Route::Settings) {
+            let runtime = self.data.settings.read(cx).settings.kiwi_runtime.clone();
+            self.java_path_input.update(cx, |input, cx| {
+                input.set_value(runtime.java_path.unwrap_or_default(), window, cx)
+            });
+            self.jvm_opts_input.update(cx, |input, cx| {
+                input.set_value(runtime.jvm_opts.unwrap_or_default(), window, cx)
+            });
+            self.kiwi_memory_input.update(cx, |input, cx| {
+                let value = runtime
+                    .xmx_mb
+                    .map(|memory| memory.to_string())
+                    .unwrap_or_default();
+                input.set_value(value, window, cx)
+            });
         }
         cx.notify();
     }
@@ -787,10 +795,10 @@ impl Render for InstancesPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let instances = self.data.instances.read(cx).entries.clone();
         self.hide_while_running(&instances, window, cx);
-        if let Route::Instance(handle) = &self.route
+        if let Route::Instance(handle) | Route::GameSettings(handle) = &self.route
             && !instances.iter().any(|instance| &instance.handle == handle)
         {
-            self.route = Route::Library;
+            self.route = Route::Home;
         }
         if let LibraryFilter::Backend(url) = &self.filter
             && !self
@@ -805,6 +813,7 @@ impl Render for InstancesPage {
         }
 
         let content = match self.route.clone() {
+            Route::Home => self.render_kiwi_home(&instances, cx).into_any_element(),
             Route::Library => self
                 .render_library(&instances, window, cx)
                 .into_any_element(),
@@ -814,14 +823,25 @@ impl Render for InstancesPage {
                     .into_any_element(),
                 None => div().into_any_element(),
             },
-            Route::Accounts => self.render_accounts(cx).into_any_element(),
+            Route::Accounts => self.render_kiwi_accounts(cx).into_any_element(),
             Route::Backends => self.render_backends(window, cx).into_any_element(),
-            Route::Settings => self.render_settings(cx).into_any_element(),
+            Route::Settings | Route::GameSettings(_) => self.render_settings(cx).into_any_element(),
         };
+        let compact = matches!(
+            self.route,
+            Route::Home | Route::Accounts | Route::Settings | Route::GameSettings(_)
+        );
 
         let modal_open = self.show_create_local_modal;
         let auth_open = self.data.auth.read(cx).is_active();
-        h_flex()
+        let back = (self.route != Route::Home).then(|| {
+            Button::new("kiwi-back")
+                .small()
+                .ghost()
+                .label("← Назад")
+                .on_click(cx.listener(|page, _, window, cx| page.navigate(Route::Home, window, cx)))
+        });
+        v_flex()
             .id("launcher")
             .relative()
             .key_context("Launcher")
@@ -833,8 +853,8 @@ impl Render for InstancesPage {
                     cx.notify();
                 } else if page.data.auth.read(cx).is_active() {
                     page.data.backend_sender.send(MessageToBackend::CancelAuth);
-                } else if matches!(page.route, Route::Instance(_)) {
-                    page.navigate(Route::Library, window, cx);
+                } else if page.route != Route::Home {
+                    page.navigate(Route::Home, window, cx);
                 } else {
                     cx.propagate();
                 }
@@ -848,11 +868,21 @@ impl Render for InstancesPage {
             .on_action(cx.listener(|page, _: &RefreshAll, _, _| page.refresh()))
             .size_full()
             .bg(cx.theme().background)
-            .child(self.render_sidebar(&instances, cx))
-            .child(div().relative().flex_1().min_w_0().h_full().child(content))
-            .when(modal_open, |this| {
-                this.child(self.create_local_modal(window, cx))
-            })
-            .when(auth_open, |this| this.child(self.auth_modal(cx)))
+            .child(window_bar(back))
+            .child(
+                h_flex()
+                    .relative()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .when(!compact, |this| {
+                        this.child(self.render_sidebar(&instances, cx))
+                    })
+                    .child(div().flex_1().min_w_0().h_full().child(content))
+                    .when(modal_open, |this| {
+                        this.child(self.create_local_modal(window, cx))
+                    })
+                    .when(auth_open, |this| this.child(self.auth_modal(cx))),
+            )
     }
 }

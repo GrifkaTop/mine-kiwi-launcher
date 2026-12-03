@@ -23,12 +23,14 @@ impl AuthSession {
         message: AuthMessage,
         cx: &mut Context<Self>,
     ) {
-        let url = match &message {
-            AuthMessage::Link { url } | AuthMessage::LinkCode { url, .. } => url.clone(),
+        self.qr_image = match &message {
+            AuthMessage::Link { url } | AuthMessage::LinkCode { url, .. } => {
+                crate::auth_qr::qr_image_for_url(url)
+            }
+            AuthMessage::Browser { .. } => None,
         };
         self.context = Some(context);
         self.message = Some(message);
-        self.qr_image = crate::auth_qr::qr_image_for_url(&url);
         cx.emit(AuthSessionUpdatedEvent);
         cx.notify();
     }

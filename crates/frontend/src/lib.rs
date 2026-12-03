@@ -55,6 +55,12 @@ pub fn start(
             let theme = gpui_kit::component::Theme::global_mut(cx);
             theme.overlay = gpui_kit::black().opacity(0.55);
             theme.popover = theme.tab_bar;
+            theme.primary = gpui_kit::rgb(0xc4e47e).into();
+            theme.primary_foreground = gpui_kit::rgb(0x182713).into();
+            theme.button_primary = theme.primary;
+            theme.button_primary_foreground = theme.primary_foreground;
+            theme.button_primary_hover = gpui_kit::rgb(0xd6ee98).into();
+            theme.button_primary_active = gpui_kit::rgb(0xaccd62).into();
             cx.bind_keys([
                 #[cfg(target_os = "macos")]
                 KeyBinding::new("cmd-q", Quit, None),
@@ -107,11 +113,12 @@ pub fn start(
                     app_id: Some(launcher_app_id().into()),
                     titlebar: Some(TitlebarOptions {
                         title: Some(launcher_name().into()),
-                        appears_transparent: false,
+                        appears_transparent: cfg!(target_os = "windows"),
                         ..Default::default()
                     }),
                     window_bounds: Some(initial_window_bounds(cx)),
-                    window_min_size: Some(size(px(720.0), px(420.0))),
+                    window_min_size: Some(size(px(380.0), px(410.0))),
+                    is_resizable: !cfg!(target_os = "windows"),
                     ..Default::default()
                 },
                 cx,
@@ -141,15 +148,12 @@ fn initial_window_bounds(cx: &App) -> WindowBounds {
         .primary_display()
         .map(|display| {
             let display_size = display.bounds().size;
-            let width = (display_size.width.as_f32() * 0.86)
-                .min(display_size.width.as_f32() - 96.0)
-                .clamp(720.0, 1280.0);
-            let height = (display_size.height.as_f32() * 0.86)
-                .min(display_size.height.as_f32() - 96.0)
-                .clamp(420.0, 820.0);
-            size(px(width), px(height))
+            size(
+                px((display_size.width.as_f32() - 32.0).clamp(380.0, 402.0)),
+                px((display_size.height.as_f32() - 32.0).clamp(410.0, 434.0)),
+            )
         })
-        .unwrap_or_else(|| size(px(1180.0), px(760.0)));
+        .unwrap_or_else(|| size(px(402.0), px(434.0)));
 
     WindowBounds::Windowed(Bounds::centered(None, size, cx))
 }

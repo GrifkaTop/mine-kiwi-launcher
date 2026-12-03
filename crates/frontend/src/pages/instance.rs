@@ -385,7 +385,11 @@ impl InstancesPage {
             .when(locked, |this| this.child(muted(t::mods::locked(), cx)))
     }
 
-    fn runtime_tab(&self, instance: &InstanceView, cx: &mut Context<Self>) -> gpui_kit::Div {
+    pub(super) fn runtime_tab(
+        &self,
+        instance: &InstanceView,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
         let sender = self.data.backend_sender.clone();
         let handle = instance.handle.clone();
         let java_version = java_version(instance);
