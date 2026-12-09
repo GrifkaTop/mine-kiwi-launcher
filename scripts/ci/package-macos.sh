@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 app_name='Mine Kiwi Launcher'
-app_id='io.github.grifkatop.mine_kiwi'
+app_id='io.github.grifkatop.mine-kiwi'
 version="${VERSION#v}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   version='0.0.0'

@@ -60,10 +60,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - name: Build and verify Mine Kiwi installation
-        run: |
-          cargo build --locked --release --bin launcher --target ${{ matrix.target }}
-          cargo test --locked --release --target ${{ matrix.target }} -p launcher-backend installs_mine_kiwi_from_scratch -- --ignored
+      - name: Build Mine Kiwi Launcher
+        run: cargo build --locked --release --bin launcher --target ${{ matrix.target }}
+      - name: Verify the full installation from a clean profile
+        run: cargo test --locked --release --target ${{ matrix.target }} -p launcher-backend installs_mine_kiwi_from_scratch -- --ignored
       - uses: actions/upload-artifact@v7
         with:
           name: mine-kiwi-${{ matrix.target }}
