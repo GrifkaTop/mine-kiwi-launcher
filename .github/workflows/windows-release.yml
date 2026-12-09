@@ -1,4 +1,4 @@
-name: Build Mine Kiwi Launcher for Windows
+name: Build Mine Kiwi Launcher for Windows and macOS
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: launcher-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,9 +40,58 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ github.ref_name }}
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Build and verify Mine Kiwi installation
+        run: |
+          cargo build --locked --release --bin launcher --target ${{ matrix.target }}
+          cargo test --locked --release --target ${{ matrix.target }} -p launcher-backend installs_mine_kiwi_from_scratch -- --ignored
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mine-kiwi-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/launcher
+          if-no-files-found: error
+
+  macos-package:
+    needs: macos
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mine-kiwi-*-apple-darwin
+          path: macos-binaries
+      - name: Package the universal macOS launcher
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: bash scripts/ci/package-macos.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mine-kiwi-macos
+          path: dist/*
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
-    needs: windows
+    needs: [windows, macos-package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -51,7 +100,11 @@ jobs:
         with:
           name: mine-kiwi-windows-x64
           path: dist
-      - name: Publish the Windows download
+      - uses: actions/download-artifact@v8
+        with:
+          name: mine-kiwi-macos
+          path: dist
+      - name: Publish Windows and macOS downloads
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

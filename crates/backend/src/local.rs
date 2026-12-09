@@ -256,3 +256,60 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
 
     Ok(InstallOutput { instance, java })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "downloads Java, Minecraft, Forge and the complete Society client"]
+    async fn installs_mine_kiwi_from_scratch() {
+        let root = tempfile::tempdir().unwrap();
+        let data_dir = DataDir::new(root.path().to_path_buf());
+        let client = reqwest::Client::new();
+        let (_, _, frontend, _frontend_receiver) = launcher_bridge::channel();
+        let (events, _event_receiver) = tokio::sync::mpsc::unbounded_channel();
+        let handle = InstanceHandle::local_new();
+        let tasks = InstanceTaskList::new(handle.clone(), events);
+
+        let java = utils::java::download_java(
+            &client,
+            "17",
+            &data_dir,
+            tasks.task(TaskKind::Download, ProgressUnit::Bytes, "Java 17"),
+            None,
+        )
+        .await
+        .unwrap();
+        let settings = InstanceUserSettings {
+            java_path: Some(java.path.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let dir_name = "mine-kiwi-smoke";
+        let output = create_local_instance(CreateLocalRequest {
+            handle,
+            dir_name: dir_name.into(),
+            minecraft_version: "1.20.1".into(),
+            loader: LocalLoader::Forge,
+            loader_version: Some("47.4.0".into()),
+            install_mine_kiwi: true,
+            runtime: Some(settings),
+            launcher_dir: root.path().to_path_buf(),
+            client,
+            frontend,
+            tasks,
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(output.java.path, java.path);
+        let game = InstancesDir::root()
+            .instance_dir(dir_name)
+            .with_data_dir(data_dir)
+            .minecraft_dir();
+        assert!(game.join("config").is_dir());
+        assert!(game.join("kubejs").is_dir());
+        assert!(game.join("resourcepacks/sunlit_overrides.zip").is_file());
+        assert!(game.join("servers.dat").is_file());
+    }
+}

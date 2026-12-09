@@ -276,26 +276,52 @@ fn replace_and_restart(new_archive: &[u8]) -> anyhow::Result<()> {
         ));
     }
 
-    let temp_dir = env::temp_dir().join("launcher_update_extract");
-    let backup_dir = env::temp_dir().join("launcher_update_backup");
+    let parent = bundle_dir
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("No parent dir for application bundle"))?;
+    let staging = tempfile::Builder::new()
+        .prefix(".mine-kiwi-update-")
+        .tempdir_in(parent)?;
+    let updated = staging.path().join("update.app");
+    let backup = staging.path().join("backup.app");
+    Archive::new(GzDecoder::new(new_archive)).unpack(staging.path())?;
+    anyhow::ensure!(
+        updated
+            .join(current_exe.strip_prefix(bundle_dir)?)
+            .is_file(),
+        "The update archive has no application executable"
+    );
 
-    if temp_dir.exists() {
-        fs::remove_dir_all(&temp_dir)?;
+    fs::rename(bundle_dir, &backup)?;
+    if let Err(error) = fs::rename(&updated, bundle_dir) {
+        if let Err(restore_error) = fs::rename(&backup, bundle_dir) {
+            let recovery = staging.keep();
+            anyhow::bail!(
+                "Could not install update ({error}) or restore the application ({restore_error}). Backup in {}",
+                recovery.display()
+            );
+        }
+        return Err(error.into());
     }
-    fs::create_dir_all(&temp_dir)?;
 
-    let gz = GzDecoder::new(new_archive);
-    let mut archive = Archive::new(gz);
-    archive.unpack(&temp_dir)?;
-
-    if backup_dir.exists() {
-        fs::remove_dir_all(&backup_dir)?;
+    if let Err(error) = Command::new(&current_exe)
+        .args(env::args_os().skip(1))
+        .spawn()
+    {
+        if let Err(restore_error) =
+            fs::rename(bundle_dir, &updated).and_then(|_| fs::rename(&backup, bundle_dir))
+        {
+            let recovery = staging.keep();
+            anyhow::bail!(
+                "Could not restart ({error}) or restore the application ({restore_error}). Backup in {}",
+                recovery.display()
+            );
+        }
+        return Err(error.into());
     }
-    fs::rename(bundle_dir, &backup_dir)?;
-    fs::rename(temp_dir.join("update.app"), bundle_dir)?;
-    fs::remove_dir_all(&backup_dir).ok();
 
-    restart_launcher()
+    drop(staging);
+    std::process::exit(0)
 }
 
 /// Starts the update check. Self-updating installs block on the update screen
