@@ -20,7 +20,7 @@ lipo -create \
   macos-binaries/mine-kiwi-aarch64-apple-darwin/launcher \
   macos-binaries/mine-kiwi-x86_64-apple-darwin/launcher -output "$binary"
 chmod 755 "$binary"
-lipo -verify_arch arm64 x86_64 "$binary"
+lipo "$binary" -verify_arch arm64 x86_64
 
 iconset="$work/AppIcon.iconset"
 mkdir -p "$iconset"

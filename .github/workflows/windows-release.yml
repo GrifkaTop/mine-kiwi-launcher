@@ -2,6 +2,13 @@ name: Build Mine Kiwi Launcher for Windows and macOS
 
 on:
   workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Reuse checked binaries from this run instead of rebuilding
+        type: string
+      release_tag:
+        description: Existing version tag corresponding to the reused binaries
+        type: string
   push:
     tags: ['v*']
 
@@ -14,6 +21,7 @@ concurrency:
 
 jobs:
   windows:
+    if: inputs.build_run_id == ''
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,6 +49,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: inputs.build_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -72,16 +81,38 @@ jobs:
 
   macos-package:
     needs: macos
+    if: ${{ !cancelled() && (needs.macos.result == 'success' || inputs.build_run_id != '') }}
     runs-on: macos-15
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@v7
+      - name: Check that the selected build matches its version tag
+        if: inputs.build_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_RUN: ${{ inputs.build_run_id }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          source_commit=$(gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
+          tag_commit=$(gh api "repos/$REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
+          [[ "$source_commit" == "$tag_commit" ]]
+          gh api "repos/$REPOSITORY/actions/runs/$SOURCE_RUN/jobs" --jq \
+            '[.jobs[] | select(.conclusion == "success") | select(.name == "windows" or (.name | startswith("macos (")))] | length' \
+            | grep -qx 3
       - uses: actions/download-artifact@v8
         with:
           pattern: mine-kiwi-*-apple-darwin
           path: macos-binaries
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run_id || github.run_id }}
       - name: Package the universal macOS launcher
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ inputs.release_tag || github.ref_name }}
         run: bash scripts/ci/package-macos.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -90,16 +121,19 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
+    if: ${{ !cancelled() && needs.macos-package.result == 'success' && ((github.ref_type == 'tag' && needs.windows.result == 'success') || inputs.build_run_id != '') }}
     needs: [windows, macos-package]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: mine-kiwi-windows-x64
           path: dist
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.build_run_id || github.run_id }}
       - uses: actions/download-artifact@v8
         with:
           name: mine-kiwi-macos
@@ -108,5 +142,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: gh release create "$RELEASE_TAG" dist/* --title "Mine Kiwi Launcher $RELEASE_TAG" --generate-notes --verify-tag
